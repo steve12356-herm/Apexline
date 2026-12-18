@@ -26,7 +26,7 @@
       // engine — modelled on the supplied recording: strong firing-rate fundamental with a bright, raspy upper spectrum,
       // a second slightly detuned bank (the beating seen between ~441/460 Hz), half-order roughness and a noisy 1-5 kHz band.
       const N = 48, re = new Float32Array(N + 1), im = new Float32Array(N + 1);
-      for (let n = 1; n <= N; n++) { const w = (n === 1 ? 1.0 : n === 2 ? 0.55 : n === 3 ? 0.5 : 0.62 / Math.pow(n - 2, 0.62)); im[n] = w * (n % 6 === 0 ? 1.18 : 1); re[n] = 0; }
+      for (let n = 1; n <= N; n++) { const w = (n === 1 ? 1.0 : n === 2 ? 0.66 : n === 3 ? 0.5 : n === 4 ? 0.52 : 0.70 / Math.pow(n - 3, 0.5)); im[n] = w * (n % 8 === 0 ? 1.25 : 1); re[n] = 0; }
       this.wave = ac.createPeriodicWave(re, im);
       const mkW = (g) => { const o = ac.createOscillator(); o.setPeriodicWave(this.wave); const og = ac.createGain(); og.gain.value = g; o.connect(og); return { o, og }; };
       this.e1 = mkW(0.55); this.e2 = mkW(0.42); this.e3 = mkW(0.0);
@@ -40,7 +40,7 @@
       this.roughGain = ac.createGain(); this.roughGain.gain.value = 0.84; this.flut.connect(this.flutG); this.flutG.connect(this.roughGain.gain); this.flut.start();
       const sh = ac.createWaveShaper(), curve = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const x = i / 1024 - 1; curve[i] = Math.tanh(x * 1.9) * 0.95 + Math.sin(x * 3.1) * 0.04; } sh.curve = curve;
       this.engHP = ac.createBiquadFilter(); this.engHP.type = 'highpass'; this.engHP.frequency.value = 120; this.engHP.Q.value = 0.6;
-      this.engLP = ac.createBiquadFilter(); this.engLP.type = 'lowpass'; this.engLP.frequency.value = 5200; this.engLP.Q.value = 0.7;
+      this.engLP = ac.createBiquadFilter(); this.engLP.type = 'lowpass'; this.engLP.frequency.value = 9000; this.engLP.Q.value = 0.7;
       this.engBP = ac.createBiquadFilter(); this.engBP.type = 'peaking'; this.engBP.frequency.value = 650; this.engBP.gain.value = 6; this.engBP.Q.value = 0.8;
       this.engBP2 = ac.createBiquadFilter(); this.engBP2.type = 'peaking'; this.engBP2.frequency.value = 2100; this.engBP2.gain.value = 4; this.engBP2.Q.value = 0.9;
       this.engGain = ac.createGain(); this.engGain.gain.value = 0;
@@ -61,18 +61,18 @@
     update(st) {
       if (!this.ready || !(this.mode === 'car' || this.mode === 'both')) return;
       const ac = this.ac, t = ac.currentTime, tc = 0.035;
-      const rpm = clamp(st.rpm, 3500, 15000), f = rpm / 60 * 3;
-      this.e1.o.frequency.setTargetAtTime(f, t, tc); this.e2.o.frequency.setTargetAtTime(f * 1.034, t, tc); this.e3.o.frequency.setTargetAtTime(f * 0.5, t, tc);
-      this.flut.frequency.setTargetAtTime(28 + rpm / 15000 * 40, t, 0.1);
-      const run = st.active ? 1 : 0.35, rr = rpm / 15000;
+      const rpm = clamp(st.rpm, 6000, 19400), f = rpm / 60 * 4; // V8: four firing pulses per revolution (about 1270 Hz at 19 000 rpm)
+      this.e1.o.frequency.setTargetAtTime(f, t, tc); this.e2.o.frequency.setTargetAtTime(f * 1.011, t, tc); this.e3.o.frequency.setTargetAtTime(f * 0.5, t, tc);
+      this.flut.frequency.setTargetAtTime(30 + rpm / 19000 * 55, t, 0.1);
+      const run = st.active ? 1 : 0.35, rr = rpm / 19000;
       this.engGain.gain.setTargetAtTime((0.05 + 0.16 * st.thr + 0.05 * rr) * run * 0.8, t, 0.05);
-      this.engLP.frequency.setTargetAtTime(2600 + rpm * 0.18 + st.thr * 2600, t, 0.05);
-      this.engBP.frequency.setTargetAtTime(420 + rpm * 0.03, t, 0.1);
-      this.eNoise.g.gain.setTargetAtTime((0.012 + 0.07 * st.thr * rr) * run, t, 0.05); this.eNoise.flt.frequency.setTargetAtTime(1500 + rpm * 0.2, t, 0.06);
+      this.engLP.frequency.setTargetAtTime(3600 + rpm * 0.34 + st.thr * 3400, t, 0.05);
+      this.engBP.frequency.setTargetAtTime(520 + rpm * 0.045, t, 0.1); this.engBP2.frequency.setTargetAtTime(1500 + rpm * 0.16, t, 0.1);
+      this.eNoise.g.gain.setTargetAtTime((0.012 + 0.07 * st.thr * rr) * run, t, 0.05); this.eNoise.flt.frequency.setTargetAtTime(2200 + rpm * 0.28, t, 0.06);
       this.e3.og.gain.setTargetAtTime(0.18 + 0.2 * (1 - st.thr), t, 0.08);
-      this.whine.frequency.setTargetAtTime(2400 + rpm * 0.2, t, tc); this.whineG.gain.setTargetAtTime((0.004 + 0.01 * st.thr) * run, t, 0.06);
+      this.whine.frequency.setTargetAtTime(f * 6, t, tc); this.whineG.gain.setTargetAtTime((0.002 + 0.018 * st.thr * rr * rr) * run, t, 0.06); // thin scream on top of the firing note
       // overrun crackle on lift-off
-      if (this.lastThr > 0.5 && st.thr < 0.15 && rpm > 6500 && st.active) this.popT = t + 0.9; this.lastThr = st.thr;
+      if (this.lastThr > 0.5 && st.thr < 0.15 && rpm > 9000 && st.active) this.popT = t + 0.9; this.lastThr = st.thr;
       if (t < this.popT && Math.random() < 0.28) this.pop(rpm);
       this.wind.g.gain.setTargetAtTime(Math.pow(st.speed / 95, 2) * 0.2 + 0.004, t, 0.1); this.wind.flt.frequency.setTargetAtTime(400 + st.speed * 9, t, 0.1);
       this.tyre.g.gain.setTargetAtTime(clamp((Math.abs(st.slip) - 0.07) * 1.8, 0, 0.16) * clamp(st.speed / 20, 0, 1) * (st.grass ? 0 : 1), t, 0.04);

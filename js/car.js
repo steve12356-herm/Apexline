@@ -229,8 +229,9 @@
     const vis = new T3.Mesh(new T3.SphereGeometry(0.118, 20, 10, Math.PI - 0.95, 1.9, 0.95, 0.75), M.visor); vis.position.copy(hel.position); vis.scale.copy(hel.scale); driver.add(vis);
     const hrest = new T3.Mesh(new T3.BoxGeometry(0.12, 0.2, 0.3), M.dark); hrest.position.set(0.08, 0.64, 0); driver.add(hrest);
     const sw = new T3.Mesh(new T3.BoxGeometry(0.03, 0.12, 0.22), M.carbon); sw.position.set(0.72, 0.52, 0); sw.rotation.z = -0.9; sw.castShadow = false; chassis.add(sw);
-    add(tube([[0.18, 0.55, 0.3], [0.38, 0.73, 0.3], [0.78, 0.77, 0.14], [0.97, 0.69, 0.0], [0.78, 0.77, -0.14], [0.38, 0.73, -0.3], [0.18, 0.55, -0.3]], 0.021, M.carbon, 60));
-    add(between(new T3.Vector3(0.97, 0.69, 0), new T3.Vector3(1.04, 0.46, 0), 0.02, M.carbon, 6));
+    // halo: the arch peaks at the centre and curves DOWN at the sides, so the driver's central view is clear
+    add(tube([[0.18, 0.55, 0.3], [0.36, 0.69, 0.31], [0.62, 0.73, 0.25], [0.86, 0.79, 0.12], [0.99, 0.835, 0.0], [0.86, 0.79, -0.12], [0.62, 0.73, -0.25], [0.36, 0.69, -0.31], [0.18, 0.55, -0.3]], 0.021, M.carbon, 60));
+    const haloStrut = add(between(new T3.Vector3(0.99, 0.835, 0), new T3.Vector3(1.06, 0.46, 0), 0.02, M.carbon, 6)); // hidden in the cockpit view
 
     // ---- floor, diffuser
     mk(plate([[1.55, -0.2], [1.35, -0.74], [0.5, -0.88], [-1.2, -0.82], [-1.95, -0.58], [-2.1, -0.40], [-2.1, 0.40], [-1.95, 0.58], [-1.2, 0.82], [0.5, 0.88], [1.35, 0.74], [1.55, 0.2]], 0.03), M.carbonW).position.y = 0.055;
@@ -239,7 +240,7 @@
     for (const s of [-1, 1]) { const e = mk(sidePlate([[-1.55, 0.06], [-2.5, 0.1], [-2.5, 0.27], [-1.7, 0.2]], 0.012), M.carbon); e.position.z = 0.5 * s; }
 
     // ---- front wing: 2 m wide, four elements, tall endplates with footplate and cascade winglets. Built per side (inner/outer) so it can break.
-    const fwHalves = {};
+    const fwHalves = {}, fwEls = [];
     const flapDefs = [ // x, y, chord, camber, pitch
       [2.98, 0.075, 0.28, 0.05, -0.04], [2.83, 0.125, 0.20, 0.07, -0.11], [2.71, 0.175, 0.18, 0.09, -0.19], [2.60, 0.230, 0.16, 0.10, -0.30]
     ];
@@ -247,8 +248,8 @@
       const half = new T3.Group(), inner = new T3.Group(), outer = new T3.Group(); half.add(inner, outer); chassis.add(half); skip.add(half);
       const innerSpan = 0.70, outerSpan = 0.30;
       flapDefs.forEach((e, i) => {
-        const m = new T3.Mesh(airfoil(e[2], innerSpan - 0.01 + (i === 0 ? 0.02 : 0), 0.04, e[3], true), i === 3 ? M.body : M.carbonW); m.position.set(e[0], e[1], sgn * (innerSpan / 2)); m.rotation.z = e[4]; m.castShadow = true; inner.add(m);
-        const m2 = new T3.Mesh(airfoil(e[2], outerSpan, 0.04, e[3], true), i === 3 ? M.body : M.carbonW); m2.position.set(e[0], e[1] + 0.01 * i, sgn * (innerSpan + outerSpan / 2)); m2.rotation.z = e[4] - 0.03 * i; m2.castShadow = true; outer.add(m2);
+        const m = new T3.Mesh(airfoil(e[2], innerSpan - 0.01 + (i === 0 ? 0.02 : 0), 0.04, e[3], true), i === 3 ? M.body : M.carbonW); m.position.set(e[0], e[1], sgn * (innerSpan / 2)); m.rotation.z = e[4]; m.castShadow = true; inner.add(m); fwEls.push({ m, base: e[4], i, out: false });
+        const m2 = new T3.Mesh(airfoil(e[2], outerSpan, 0.04, e[3], true), i === 3 ? M.body : M.carbonW); m2.position.set(e[0], e[1] + 0.01 * i, sgn * (innerSpan + outerSpan / 2)); m2.rotation.z = e[4] - 0.03 * i; m2.castShadow = true; outer.add(m2); fwEls.push({ m: m2, base: e[4] - 0.03 * i, i, out: true });
       });
       const ep = new T3.Mesh(sidePlate([[3.08, 0.03], [3.10, 0.17], [2.94, 0.32], [2.42, 0.38], [2.38, 0.12], [2.62, 0.04]], 0.020), M.accent); ep.position.z = sgn * 0.995; ep.castShadow = true; outer.add(ep);
       const foot = new T3.Mesh(plate([[3.04, 0], [2.50, 0], [2.52, 0.11 * sgn], [3.0, 0.11 * sgn]], 0.010), M.carbonW); foot.position.set(0, 0.025, sgn * 0.93); outer.add(foot);
@@ -264,7 +265,7 @@
     const rwMain = new T3.Mesh(airfoil(0.36, 0.95, 0.07, 0.11, true), M.carbonW); rwMain.position.set(-2.42, 0.86, 0); rwMain.rotation.z = -0.15; rwMain.castShadow = true; rw.add(rwMain);
     const flap = new T3.Group(); flap.position.set(-2.30, 1.02, 0); rw.add(flap); // hinge at the flap's leading edge
     const flapMesh = new T3.Mesh(airfoil(0.27, 0.95, 0.05, 0.12, true), M.body); flapMesh.position.set(-0.135, 0, 0); flapMesh.castShadow = true; flap.add(flapMesh);
-    const FLAP_CLOSED = -0.26, FLAP_OPEN = -0.64; flap.rotation.z = FLAP_CLOSED;
+    let FLAP_CLOSED = -0.26, FLAP_OPEN = -0.64, RW_BASE = -0.15; flap.rotation.z = FLAP_CLOSED;
     const rwEnds = {};
     for (const sgn of [-1, 1]) {
       const ep = new T3.Mesh(sidePlate([[-2.0, 0.36], [-2.74, 0.42], [-2.78, 1.30], [-2.34, 1.24], [-2.06, 0.98]], 0.018), M.accent); ep.position.z = sgn * 0.482; ep.castShadow = true; rw.add(ep);
@@ -272,6 +273,9 @@
       if (!lite) for (let k = 0; k < 3; k++) { const l = new T3.Mesh(new T3.BoxGeometry(0.30, 0.012, 0.022), M.dark); l.position.set(-2.4, 0.62 + k * 0.045, sgn * 0.488); ep.userData.l = 1; rw.add(l); }
       rwEnds[sgn] = ep;
     }
+    // optional shapes: a lowered centre section (spoon / macarena) and cut-outs (macarena)
+    const spoonM = new T3.Mesh(airfoil(0.30, 0.42, 0.05, 0.12, true), M.carbonW); spoonM.position.set(-2.40, 0.93, 0); spoonM.rotation.z = -0.22; spoonM.visible = false; rw.add(spoonM);
+    const cutOuts = [-1, 1].map(s => { const m = new T3.Mesh(new T3.BoxGeometry(0.34, 0.05, 0.11), M.dark); m.position.set(-2.43, 1.02, s * 0.255); m.visible = false; rw.add(m); return m; });
     const pyl = new T3.Mesh(sidePlate([[-2.1, 0.42], [-2.42, 0.52], [-2.42, 0.90], [-2.28, 0.9]], 0.05), M.carbon); rw.add(pyl);
     const pod = new T3.Mesh(new T3.BoxGeometry(0.10, 0.09, 0.07), M.carbon); pod.position.set(-2.30, 1.06, 0); rw.add(pod);
     const bw = new T3.Mesh(airfoil(0.20, 0.82, 0.04, 0.07, true), M.carbonW); bw.position.set(-2.34, 0.55, 0); bw.rotation.z = -0.10; rw.add(bw);
@@ -329,7 +333,7 @@
     const dmgState = { fwL: 0, fwR: 0, rw: 0, rwSide: 1, fl: 0, fr: 0, rl: 0, rr: 0, body: 0, eng: 0 };
     let drsCur = -1;
     const api = {
-      group: car, chassis, wheels, driver, rainLight, M, blob, livTex, brakeDiscs: [wheels.fl.disc, wheels.fr.disc, wheels.rl.disc, wheels.rr.disc],
+      group: car, chassis, wheels, driver, haloStrut, rainLight, M, blob, livTex, brakeDiscs: [wheels.fl.disc, wheels.fr.disc, wheels.rl.disc, wheels.rr.disc],
       setLivery(p, s, style, num) {
         if (M.body.map) M.body.map.dispose();
         M.body.map = makeLivery(p, s, style, num); M.body.needsUpdate = true;
@@ -341,7 +345,27 @@
         g.fillStyle = grd; g.fillRect(0, 0, 16, 256); g.fillStyle = COMPOUND[c] || COMPOUND.medium; g.fillRect(0, 256 * 0.065, 16, 9); g.fillRect(0, 256 * 0.935 - 9, 16, 9);
         g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(0, 256 * 0.2, 16, 2); g.fillRect(0, 256 * 0.8, 16, 2); M.tyreTex.needsUpdate = true;
       },
-      // DRS: 0 closed .. 1 fully open (the flap rotates up about its leading edge)
+      // wing set-up: levels 0..1, front-wing philosophy (loaded / outwash / inwash), rear shape (conv / spoon / barn / macarena) and DRS actuation (trail / center / drop)
+      setWings(s) {
+        s = s || {}; const fl = s.fw == null ? 0.5 : s.fw, rl = s.rw == null ? 0.5 : s.rw, ft = s.fwType || 'loaded', rt = s.rwType || 'conv', da = s.drsAct || 'trail';
+        for (const e of fwEls) {
+          let r = e.base - (fl - 0.5) * 0.36 * (1 + 0.22 * e.i);
+          if (e.out) r += ft === 'outwash' ? 0.10 + 0.055 * e.i : ft === 'loaded' ? -0.035 * e.i : 0.03 * e.i;
+          e.m.rotation.z = r;
+        }
+        for (const sg of [-1, 1]) { const h = fwHalves[sg]; if (h && h.ep) { h.ep.rotation.y = ft === 'inwash' ? -0.13 * sg : 0; h.ep.scale.y = ft === 'outwash' ? 1.12 : 1; } }
+        RW_BASE = -0.15 - (rl - 0.5) * 0.34; rwMain.rotation.z = RW_BASE + (dmgState.rw > 0.6 ? 0.2 : 0);
+        FLAP_CLOSED = -0.26 - (rl - 0.5) * 0.62;
+        const barn = rt === 'barn', spoon = rt === 'spoon' || rt === 'macarena';
+        rwMain.scale.set(barn ? 1.28 : spoon ? 0.88 : 1, barn ? 1.12 : 1, 1); flapMesh.scale.set(barn ? 1.25 : spoon ? 0.9 : 1, 1, 1);
+        rwMain.position.y = barn ? 0.90 : spoon ? 0.83 : 0.86; spoonM.visible = spoon; cutOuts.forEach(m => m.visible = rt === 'macarena');
+        // flap hinge: trailing edge, centre or leading edge
+        if (da === 'trail') { flap.position.x = -2.57; flapMesh.position.x = 0.135; FLAP_OPEN = FLAP_CLOSED + 0.55; }
+        else if (da === 'center') { flap.position.x = -2.435; flapMesh.position.x = 0; FLAP_OPEN = FLAP_CLOSED + 1.9; }
+        else { flap.position.x = -2.30; flapMesh.position.x = -0.135; FLAP_OPEN = FLAP_CLOSED + 0.36; }
+        const keep = drsCur; drsCur = -1; api.setDrs(keep < 0 ? 0 : keep);
+      },
+      // DRS: 0 closed .. 1 fully open (the flap rotates about its hinge)
       setDrs(v) { if (Math.abs(v - drsCur) < 0.002) return; drsCur = v; flap.rotation.z = FLAP_CLOSED + (FLAP_OPEN - FLAP_CLOSED) * v; },
       // damage: values 0..1 per part
       setDamage(d) {
@@ -351,7 +375,7 @@
           h.outer.visible = lv < 0.35; h.inner.rotation.x = lv > 0.7 ? 0.22 * sgn : 0; h.half.position.y = lv > 0.7 ? -0.02 : 0;
           rwEnds[sgn].visible = !(dmgState.rw > 0.45 && ((sgn < 0) === (dmgState.rwSide < 0)));
         }
-        flap.visible = dmgState.rw < 0.92; rwMain.rotation.z = -0.15 + (dmgState.rw > 0.6 ? 0.2 : 0);
+        flap.visible = dmgState.rw < 0.92; rwMain.rotation.z = RW_BASE + (dmgState.rw > 0.6 ? 0.2 : 0);
         const dark = 1 - 0.42 * dmgState.body; M.body.color.setRGB(dark, dark, dark); M.body.roughness = 0.3 + 0.3 * dmgState.body; M.body.clearcoat = 1 - 0.7 * dmgState.body;
         for (const k of ['fl', 'fr', 'rl', 'rr']) {
           const w = wheels[k], v = dmgState[k], sgn = k[1] === 'r' ? 1 : -1; w.pivot.rotation.x = v > 0.5 ? 0.09 * sgn * Math.min(1, (v - 0.5) * 3) : 0; w.spin.scale.set(1, v > 0.8 ? 0.86 : 1, v > 0.8 ? 0.86 : 1);

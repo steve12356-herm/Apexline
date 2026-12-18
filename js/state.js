@@ -7,17 +7,18 @@
     shiftUp: ['KeyE', ''], shiftDown: ['KeyQ', ''], lookBack: ['KeyB', 'KeyV'], lookLeft: ['KeyZ', ''], lookRight: ['KeyX', ''],
     camera: ['KeyC', ''], camPrev: ['', ''], reset: ['KeyR', ''], restart: ['KeyT', ''], line: ['KeyL', ''], ghost: ['KeyG', ''],
     analysis: ['KeyN', ''], hud: ['KeyH', ''], pause: ['Escape', 'KeyP'],
-    drs: ['Space', 'KeyF'], tyreNext: ['KeyY', ''], pit: ['KeyI', '']
+    drs: ['Space', 'KeyF'], ers: ['KeyE', 'ShiftRight'], tyreNext: ['KeyY', ''], pit: ['KeyI', '']
   };
   const ACTIONS = [
     ['throttle', 'Accelerate'], ['brake', 'Brake / reverse'], ['left', 'Steer left'], ['right', 'Steer right'], ['shiftUp', 'Shift up (manual)'], ['shiftDown', 'Shift down (manual)'],
     ['lookBack', 'Look behind'], ['lookLeft', 'Look left'], ['lookRight', 'Look right'], ['camera', 'Next camera'], ['camPrev', 'Previous camera'], ['reset', 'Reset to track'],
-    ['restart', 'Restart session'], ['line', 'Racing line on/off'], ['ghost', 'Cycle ghost'], ['analysis', 'Lap analysis'], ['hud', 'Show / hide HUD'], ['drs', 'DRS (open / close rear wing)'], ['tyreNext', 'Next tyre compound'], ['pit', 'Pit: fit tyres + repair (when stopped)'], ['pause', 'Menu / pause']
+    ['restart', 'Restart session'], ['line', 'Racing line on/off'], ['ghost', 'Cycle ghost'], ['analysis', 'Lap analysis'], ['hud', 'Show / hide HUD'], ['drs', 'DRS (open / close rear wing)'], ['ers', 'Battery boost (hold)'], ['tyreNext', 'Next tyre compound'], ['pit', 'Box this lap (stop in your pit box)'], ['pause', 'Menu / pause']
   ];
   const DEFAULTS = {
     mode: 'tt', circuit: 0, laps: 5, ghost: 'best', weather: 'clear', hour: 14, flow: 0,
     car: { primary: '#d8261f', secondary: '#f2f2f2', style: 0, number: 7, tyre: 'medium' },
     assist: 'standard', manual: false, gfx: 'high', sound: 'car', vol: 0.6, units: 'kmh', shake: true, mirror: false, lookMode: 'hold', line: true, drsMode: 'toggle', wear: true, damage: true,
+    season: 2026, fieldMax: 22, driver: '', setup: { preset: 'balanced', fw: 0.5, rw: 0.5, fwType: 'loaded', rwType: 'conv', drsAct: 'trail', fd: 0, g: [0, 0, 0, 0, 0, 0, 0, 0], bb: 0.58, bp: 1.0 }, radar: true,
     cam: 0, hud: { timing: true, map: true, weather: true, gauge: true, pedals: true, delta: true, tower: true, hints: true }, hudScale: 1
   };
   function clone(o) { return JSON.parse(JSON.stringify(o)); }

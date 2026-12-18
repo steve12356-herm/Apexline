@@ -14,6 +14,30 @@
   };
   const torque = rpm => { const x = (rpm - 11000) / 9000; return 640 * Math.max(0.3, 1 - 0.9 * x * x); };
 
+  // ---- car set-up: wings, drag/downforce balance, gear ratios and brakes
+  const FRONT_T = { loaded: { cl: 1.00, cd: 1.00, bal: 0.0 }, outwash: { cl: 0.985, cd: 0.985, bal: -0.012 }, inwash: { cl: 0.99, cd: 0.965, bal: -0.004 } };
+  const REAR_T = { conv: { cl: 1.00, cd: 1.00 }, spoon: { cl: 0.965, cd: 0.93 }, barn: { cl: 1.08, cd: 1.10 }, macarena: { cl: 0.975, cd: 0.915 } };
+  const DRS_T = { trail: { cl: 1.00, cd: 1.00, rate: 1.0 }, center: { cl: 1.40, cd: 1.12, rate: 0.8 }, drop: { cl: 0.62, cd: 0.82, rate: 1.5 } };
+  const PRESETS = {
+    speed: { name: 'SPEED', sub: 'Low drag · long gears', fw: 0.30, rw: 0.18, fwType: 'outwash', rwType: 'spoon', drsAct: 'trail', fd: -5 },
+    macarena: { name: 'MACARENA', sub: 'Efficient · cut-out wing', fw: 0.38, rw: 0.30, fwType: 'inwash', rwType: 'macarena', drsAct: 'trail', fd: -3 },
+    balanced: { name: 'BALANCED', sub: 'All-round', fw: 0.50, rw: 0.50, fwType: 'loaded', rwType: 'conv', drsAct: 'trail', fd: 0 },
+    control: { name: 'CONTROL', sub: 'High downforce', fw: 0.72, rw: 0.78, fwType: 'loaded', rwType: 'barn', drsAct: 'trail', fd: 4 },
+    max: { name: 'MAX DF', sub: 'Barn-door · twisty tracks', fw: 0.92, rw: 1.0, fwType: 'loaded', rwType: 'barn', drsAct: 'trail', fd: 8 }
+  };
+  const defaultSetup = () => ({ preset: 'balanced', fw: 0.5, rw: 0.5, fwType: 'loaded', rwType: 'conv', drsAct: 'trail', fd: 0, g: [0, 0, 0, 0, 0, 0, 0, 0], bb: 0.58, bp: 1.0 });
+  function setupParams(s) {
+    s = s || defaultSetup();
+    const FT = FRONT_T[s.fwType] || FRONT_T.loaded, RT = REAR_T[s.rwType] || REAR_T.conv, DA = DRS_T[s.drsAct] || DRS_T.trail;
+    const fw = clamp(s.fw == null ? 0.5 : s.fw, 0, 1), rw = clamp(s.rw == null ? 0.5 : s.rw, 0, 1);
+    const ClF = (CAR.aeroFront * CAR.ClA + (fw - 0.5) * 1.5) * FT.cl, ClR = ((1 - CAR.aeroFront) * CAR.ClA + (rw - 0.5) * 2.6) * RT.cl, ClA = ClF + ClR;
+    const CdA = (0.58 + 0.13 * ClA) * FT.cd * RT.cd;
+    const fd = 1 + clamp(s.fd || 0, -10, 10) / 100;
+    const gears = CAR.gears.map((g, i) => g * fd * (1 + clamp((s.g && s.g[i]) || 0, -10, 10) / 100));
+    return { ClA, CdA, aeroFront: clamp(ClF / ClA + FT.bal, 0.3, 0.55), drsCl: CAR.drsCl * DA.cl, drsCd: CAR.drsCd * DA.cd, drsBal: CAR.drsBal, drsRate: DA.rate, gears, brakeBias: clamp(s.bb == null ? 0.58 : s.bb, 0.48, 0.68), brakePower: clamp(s.bp == null ? 1 : s.bp, 0.75, 1.2) };
+  }
+  const SP0 = setupParams(null);
+
   // Tyre compounds. base = dry peak grip, life = seconds of hard driving to wear out (soft wears fastest)
   const COMPOUNDS = {
     soft:   { name: 'SOFT',   base: 1.000, life: 380, col: '#e8212b', letter: 'S' },
@@ -40,6 +64,28 @@
     return 1 - 0.6 * smooth(0.1, 0.6, w); // slicks barely wear in the wet
   }
 
+  // tyre temperature window per compound (deg C): grip drops when the rubber is cold, and a little when it is overheated
+  const TEMP_WIN = { soft: [88, 108], medium: [92, 112], hard: [96, 118], inter: [58, 84], wet: [42, 68] };
+  // quick straight-line estimate for the set-up screen: top speed, 0-100 and downforce at 250 km/h
+  function setupEstimate(s) {
+    const sp = setupParams(s), c = newCar(), env = { gripMul: 1, gripF: 1, gripR: 1, surfF: 1, surfR: 1, dragF: 0, dragR: 0, assist: { tc: true, abs: true, stab: 0.35 }, manual: false, sp };
+    c.u = 1; let t100 = 0, top = 0, still = 0;
+    for (let i = 0; i < 4800; i++) { const u0 = c.u; stepCar(c, { thr: 1, brk: 0, steer: 0 }, env, 1 / 120); if (!t100 && c.u > 27.8) t100 = (i + 1) / 120; top = Math.max(top, c.u); if (c.u - u0 < 0.0004 && c.u > 60) { if (++still > 40) break; } else still = 0; }
+    return { top: top * 3.6, t100, down: 0.5 * 1.2 * sp.ClA * 69.4 * 69.4 / 9.81, drag: sp.CdA, front: sp.aeroFront };
+  }
+  function tempState(t, comp) { const w = TEMP_WIN[norm(comp)] || TEMP_WIN.medium; return { cold: clamp((w[0] - t) / 40, 0, 1), hot: clamp((t - w[1]) / 35, 0, 1) }; }
+  function tempGrip(t, comp) { const s = tempState(t, comp); return 1 - 0.20 * Math.pow(s.cold, 0.9) - 0.14 * s.hot; }
+  // advance the four tyre temperatures [fl, fr, rl, rr]. trk = track temperature, wet 0..1
+  function stepTemps(tt, c, dt, trk, wet) {
+    const k = clamp(c.ays / 18, -1, 1) * 0.5, sp = clamp(Math.abs(c.u) / 70, 0, 1), brk = c.brk * sp;
+    const lf = [c.loadF * (1 - k), c.loadF * (1 + k), c.loadR * (1 - k), c.loadR * (1 + k)];
+    for (let i = 0; i < 4; i++) {
+      const front = i < 2;
+      let eq = trk + 22 + 78 * Math.pow(Math.max(lf[i], 0.02), 0.8) + (front ? 26 : 9) * brk + (!front && c.spinR ? 18 : 0) - 32 * wet;
+      tt[i] += (eq - tt[i]) * Math.min(1, dt / (eq > tt[i] ? 14 : 42)); // tyres warm quickly but cool slowly
+    }
+  }
+
   function newCar() {
     return { x: 0, y: 0, psi: 0, u: 0, v: 0, r: 0, steer: 0, thr: 0, brk: 0, gear: 1, rpm: CAR.idle, axs: 0, ays: 0,
       shiftT: 0, wF: 0, wR: 0, slipF: 0, slipR: 0, lockF: false, spinR: false, impact: 0, rough: 0, vx: 0, vy: 0, absOn: false, tcOn: false,
@@ -64,7 +110,7 @@
 
   // env: {gripMul, surfF, surfR, dragF, dragR, assist:{tc,abs,stab}, manual}
   function stepCar(c, inp, env, dt) {
-    const C = CAR, W = C.m * G, L = C.a + C.b, as = env.assist;
+    const C = CAR, P = env.sp || SP0, W = C.m * G, L = C.a + C.b, as = env.assist;
     // pedals and steering
     c.thr += (inp.thr - c.thr) * Math.min(1, (inp.thr > c.thr ? 10 : 18) * dt);
     c.brk += (inp.brk - c.brk) * Math.min(1, (inp.brk > c.brk ? 14 : 22) * dt);
@@ -72,7 +118,7 @@
     // steering authority follows the grip available (kinematic angle for ~88% of the lateral g the tyres+downforce can give):
     // full lock on a keyboard can never ask for more than the car can do, and it automatically shrinks in the wet.
     const gAvg = (env.gripF != null ? (env.gripF + env.gripR) * 0.5 : env.gripMul) * (env.surfF + env.surfR) * 0.5;
-    const clA0 = C.ClA * (1 - C.drsCl * (c.drs || 0));
+    const clA0 = P.ClA * (1 - P.drsCl * (c.drs || 0));
     const ayMax = C.mu0 * gAvg * (G + 0.5 * 1.2 * clA0 * c.u * c.u / C.m);
     const lim = clamp((C.a + C.b) * 0.88 * ayMax / Math.max(spd * spd, 25) + 0.013, 0.013, 0.34) * (1 - 0.62 * c.brk * clamp(spd / 35, 0, 1) * (as.abs || as.tc ? 1 : 0.4));
     const dmg0 = env.dmg || NODMG;
@@ -81,8 +127,8 @@
 
     // aero (DRS opens the rear wing: less drag and less rear downforce); damage lowers downforce
     const dm = env.dmg || NODMG, drs = c.drs || 0;
-    const clA = C.ClA * (1 - C.drsCl * drs) * (1 - 0.30 * dm.aero), cdA = C.CdA * (1 - C.drsCd * drs) * (1 + 0.12 * dm.aero);
-    const aeroFront = clamp(C.aeroFront + C.drsBal * drs - 0.12 * dm.front + 0.10 * dm.rear, 0.25, 0.6);
+    const clA = P.ClA * (1 - P.drsCl * drs) * (1 - 0.30 * dm.aero), cdA = P.CdA * (1 - P.drsCd * drs) * (1 + 0.12 * dm.aero);
+    const aeroFront = clamp(P.aeroFront + P.drsBal * drs - 0.12 * dm.front + 0.10 * dm.rear, 0.25, 0.6);
     const df = 0.5 * 1.2 * clA * c.u * c.u;
     const FzF = Math.max(500, W * C.b / L + df * aeroFront - C.m * c.axs * C.hcg / L);
     const FzR = Math.max(500, W * C.a / L + df * (1 - aeroFront) + C.m * c.axs * C.hcg / L);
@@ -97,7 +143,7 @@
     const FyF0 = tyreFy(aF, capF) * fadeLow, FyR0 = tyreFy(aR, capR) * fadeLow;
 
     // drivetrain
-    let ratio = C.gears[c.gear - 1];
+    let ratio = P.gears[c.gear - 1];
     const wOm = spd / C.rwR;
     let rpm = wOm * ratio * 60 / TAU;
     if (c.gear === 1 || rpm < C.idle + 400) rpm = Math.max(rpm, c.thr > 0.05 ? 8000 : C.idle);
@@ -105,6 +151,7 @@
     c.shiftT = Math.max(0, c.shiftT - dt);
     const lim_r = clamp((C.redline + 250 - c.rpm) / 250, 0, 1);
     let Fdrive = c.shiftT > 0 ? 0 : c.thr * torque(c.rpm) * (0.92 + 0.08 * (c.engine == null ? 1 : c.engine)) * (1 - 0.22 * dm.engine) * ratio * C.eff / C.rwR * lim_r;
+    if (env.ers > 0 && c.shiftT <= 0 && c.u > 0.5) Fdrive += env.ers * 120000 / Math.max(c.u, 14); // battery deployment: +120 kW at the rear axle
     if (c.u < -0.5) Fdrive = 0;
     // gearbox
     if (c.shiftT <= 0) {
@@ -117,8 +164,8 @@
     // braking: brake-by-wire. Force is split by the ACTUAL axle loads (so rear never locks first), a little biased forwards,
     // and the rear is always held inside its remaining friction-circle so heavy braking cannot spin the car.
     const sg = clamp(c.u / 0.6, -1, 1);
-    const Fbt = c.brk * 1.08 * (capF + capR) * (env.brakePower || 1);
-    const shareF = clamp(FzF * C.hcgBias / (FzF * C.hcgBias + FzR) + 0.035, 0.45, 0.72);
+    const Fbt = c.brk * 1.08 * (capF + capR) * P.brakePower;
+    const shareF = clamp(FzF * C.hcgBias / (FzF * C.hcgBias + FzR) + 0.035 + (P.brakeBias - 0.58) * 0.9, 0.42, 0.78);
     const FbF = Fbt * shareF, FbR = Fbt * (1 - shareF);
     const remR = Math.sqrt(Math.max(capR * capR - FyR0 * FyR0, 0.04 * capR * capR));
     let [FxF, FyF, lockF] = combine(capF, -sg * FbF, FyF0, as.abs);
@@ -243,6 +290,6 @@
     line.lapTime = t;
   }
 
-  const api = { CAR, G, torque, tyreGrip, COMPOUNDS, norm, isSlick, wearFactor, wearRate, newCar, stepCar, buildLine, clamp, lerp, smooth };
+  const api = { TEMP_WIN, setupEstimate, tempState, tempGrip, stepTemps, CAR, G, torque, setupParams, defaultSetup, PRESETS, FRONT_T, REAR_T, DRS_T, tyreGrip, COMPOUNDS, norm, isSlick, wearFactor, wearRate, newCar, stepCar, buildLine, clamp, lerp, smooth };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.AX = Object.assign(root.AX || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

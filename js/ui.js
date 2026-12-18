@@ -39,7 +39,7 @@
 
   UI.init = function () {
     // ---------------- tabs
-    const tabs = [['session', 'SESSION'], ['conditions', 'CONDITIONS'], ['car', 'CAR'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS'], ['help', 'HELP']];
+    const tabs = [['session', 'SESSION'], ['conditions', 'CONDITIONS'], ['car', 'CAR'], ['setup', 'SET-UP'], ['teams', 'TEAMS'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS'], ['help', 'HELP']];
     const nav = $('tabs'); nav.innerHTML = '';
     tabs.forEach(([id, label], i) => {
       const b = document.createElement('button'); b.textContent = label; b.dataset.tab = id; b.onclick = () => UI.tab(id); nav.appendChild(b);
@@ -49,7 +49,7 @@
 
     // ---------------- session
     chips('modes', [{ v: 'tt', label: '<b>TIME TRIAL</b>', sub: 'Chase lap times' }, { v: 'race', label: '<b>RACE</b>', sub: 'Grid start vs AI' }, { v: 'free', label: '<b>FREE DRIVE</b>', sub: 'No timing' }], () => S.mode, v => { S.mode = v; UI.syncSession(); });
-    chips('lapsChips', [3, 5, 10, 20].map(n => ({ v: n, label: n + ' laps' })), () => S.laps, v => S.laps = v);
+    chips('lapsChips', [1, 2, 3, 5, 8, 10, 15, 20, 30, 50].map(n => ({ v: n, label: n + (n === 1 ? ' lap' : ' laps') })), () => S.laps, v => S.laps = v);
     chips('ghostChips', [{ v: 'best', label: 'Your best', sub: 'Replay of your fastest lap' }, { v: 'ref', label: 'Reference', sub: 'Pace car on the ideal line' }, { v: 'off', label: 'Off' }], () => S.ghost, v => S.ghost = v);
     UI.syncSession = () => { $('lapsRow').classList.toggle('hide', S.mode !== 'race'); $('ghostRow').classList.toggle('hide', S.mode !== 'tt'); };
     const cc = $('circuits'); cc.innerHTML = '';
@@ -61,7 +61,8 @@
     const refreshC = () => [...cc.children].forEach((d, i) => d.classList.toggle('on', i === S.circuit)); refreshC(); refreshers.push(refreshC);
 
     // ---------------- conditions
-    chips('wxChips', [['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['drizzle', 'Light rain'], ['rain', 'Heavy rain'], ['storm', 'Thunderstorm'], ['dynamic', 'Dynamic']].map(([v, label]) => ({ v, label })), () => S.weather, v => { S.weather = v; G('applyConditions', true); });
+    chips('wxChips', [['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['drizzle', 'Light rain'], ['rain', 'Heavy rain'], ['storm', 'Thunderstorm'], ['front', 'Storm front', 'Dry → shower → storm, on radar'], ['dynamic', 'Dynamic']].map(([v, label, sub]) => ({ v, label, sub })), () => S.weather, v => { S.weather = v; G('applyConditions', true); });
+    chips('radarChips', [{ v: true, label: 'Show', sub: 'In the weather panel' }, { v: false, label: 'Hide' }], () => S.radar !== false, v => S.radar = v);
     const hr = $('hourR'), fmtH = h => { const hh = Math.floor(h) % 24, mm = Math.floor((h - Math.floor(h)) * 60); return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
     hr.value = S.hour; $('hourV').textContent = fmtH(S.hour);
     hr.oninput = () => { S.hour = parseFloat(hr.value); $('hourV').textContent = fmtH(S.hour); G('setHour', S.hour); };
@@ -82,6 +83,58 @@
     chips('drsChips', [{ v: 'toggle', label: 'Press to toggle' }, { v: 'hold', label: 'Hold to keep open' }], () => S.drsMode, v => S.drsMode = v);
     chips('assistChips', [{ v: 'pro', label: 'Pro', sub: 'No aids' }, { v: 'standard', label: 'Standard', sub: 'TC + ABS' }, { v: 'full', label: 'Full', sub: 'TC + ABS + stability' }], () => S.assist, v => S.assist = v);
     chips('gearChips', [{ v: false, label: 'Automatic' }, { v: true, label: 'Manual', sub: 'Paddles' }], () => S.manual, v => S.manual = v);
+
+    // ---------------- set-up (wings, gears, brakes)
+    const SU = () => S.setup, cust = () => { SU().preset = 'custom'; };
+    const apply = () => { G('setupChanged'); readouts(); };
+    const PR = AX.PRESETS;
+    chips('presetChips', Object.keys(PR).map(k => ({ v: k, label: PR[k].name, sub: PR[k].sub })), () => SU().preset, v => { G('applyPreset', v); setTimeout(() => { UI.refreshAll(); syncSetup(); readouts(); }, 0); });
+    const FWT = { loaded: ['Loaded outboard', 'Strong front-end bite'], outwash: ['Outwash', 'Pushes air round the front tyres'], inwash: ['Inwash', 'Pulls air in under the floor'] };
+    const RWT = { conv: ['Standard', 'Balanced shape'], spoon: ['Spoon', 'Low drag, scooped centre'], barn: ['Barn door', 'Maximum downforce'], macarena: ['Macarena', 'Cut-out, cuts drag'] };
+    const DRT = { trail: ['Trailing-edge', 'Flap hinges at the back'], center: ['Centre pivot', 'Flip-flop · steady'], drop: ['Leading-edge', 'Drop-back · biggest gain'] };
+    chips('fwTypeChips', Object.keys(FWT).map(k => ({ v: k, label: FWT[k][0], sub: FWT[k][1] })), () => SU().fwType, v => { SU().fwType = v; cust(); apply(); UI.refreshAll(); });
+    chips('rwTypeChips', Object.keys(RWT).map(k => ({ v: k, label: RWT[k][0], sub: RWT[k][1] })), () => SU().rwType, v => { SU().rwType = v; cust(); apply(); UI.refreshAll(); });
+    chips('drsActChips', Object.keys(DRT).map(k => ({ v: k, label: DRT[k][0], sub: DRT[k][1] })), () => SU().drsAct, v => { SU().drsAct = v; cust(); apply(); UI.refreshAll(); });
+    const sl = (id, key, fmt, step) => { const r = $(id + 'R'), o = $(id + 'V'); r.oninput = () => { SU()[key] = parseFloat(r.value); cust(); o.textContent = fmt(SU()[key]); readouts(); }; r.onchange = () => { apply(); UI.refreshAll(); }; return () => { r.value = SU()[key]; o.textContent = fmt(SU()[key]); }; };
+    const pc = v => Math.round(v * 100) + '%', sg = v => (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+    const syncs = [sl('fw', 'fw', pc), sl('rw', 'rw', pc), sl('fd', 'fd', sg), sl('bb', 'bb', v => (v * 100).toFixed(1) + '% F'), sl('bp', 'bp', pc)];
+    const gs = $('gearSl'); gs.innerHTML = ''; const gsy = [];
+    for (let i = 0; i < 8; i++) {
+      const d = document.createElement('div'); d.className = 'sl'; const lab = document.createElement('label'), o = document.createElement('span'), r = document.createElement('input');
+      lab.textContent = 'Gear ' + (i + 1); o.className = 'val'; o.style.width = 'auto'; lab.appendChild(o); r.type = 'range'; r.min = -10; r.max = 10; r.step = 0.5; d.appendChild(lab); d.appendChild(r); gs.appendChild(d);
+      r.oninput = () => { SU().g[i] = parseFloat(r.value); cust(); o.textContent = sg(SU().g[i]); readouts(); }; r.onchange = () => { apply(); UI.refreshAll(); };
+      gsy.push(() => { r.value = SU().g[i]; o.textContent = sg(SU().g[i]); });
+    }
+    $('btnGearReset').onclick = () => { SU().g = [0, 0, 0, 0, 0, 0, 0, 0]; SU().fd = 0; cust(); apply(); UI.refreshAll(); syncSetup(); };
+    $('btnSetupReset').onclick = () => { Object.assign(S.setup, AX.defaultSetup()); apply(); UI.refreshAll(); syncSetup(); };
+    function syncSetup() { syncs.forEach(f => f()); gsy.forEach(f => f()); const P = PR[SU().preset]; $('presetNote').textContent = P ? P.name + ': ' + P.sub + '.' : 'Custom set-up.'; $('drsNote').textContent = { trail: 'Trailing-edge hinge: a balanced drag cut with predictable grip.', center: 'Centre pivot: the flap moves a little slower and keeps more downforce while open, so the car stays steadier but gains a bit less top speed.', drop: 'Leading-edge: the biggest drag cut and the quickest to open and shut, but the car has the least grip while the flap is open.' }[SU().drsAct]; }
+    let roT = 0;
+    function readouts() { clearTimeout(roT); roT = setTimeout(() => { try { const e = AX.setupEstimate(SU()), b = AX.setupEstimate(AX.defaultSetup()); const df = (x, y, f) => { const d = (x - y) / y * 100; return (Math.abs(d) < 0.5 ? '' : ' <small style="letter-spacing:0;color:' + (f(d) ? '#38e08a' : '#ff8a5c') + '">' + (d > 0 ? '+' : '') + d.toFixed(0) + '%</small>'); }; $('aeroRO').innerHTML = '<div><small>TOP SPEED</small>' + Math.round(e.top) + df(e.top, b.top, d => d > 0) + '</div><div><small>0-100 KM/H</small>' + e.t100.toFixed(2) + 's</div><div><small>DOWNFORCE @250</small>' + Math.round(e.down) + ' kg' + df(e.down, b.down, d => d > 0) + '</div><div><small>DRAG</small>' + e.drag.toFixed(2) + df(e.drag, b.drag, d => d < 0) + '</div>'; } catch (er) { console.error(er); } }, 60); }
+    syncSetup(); readouts(); refreshers.push(() => { syncSetup(); readouts(); });
+
+    // ---------------- teams & drivers
+    chips('seasonChips', [{ v: 2026, label: '2026 season', sub: '11 teams · 22 drivers' }, { v: 2025, label: '2025 season', sub: '10 teams · 20 drivers' }, { v: 'fiction', label: 'Fictional field', sub: '7 made-up rivals' }], () => S.season, v => { S.season = v; if (S.driver && !(AX.findDriver(v, S.driver))) S.driver = ''; buildTeams(); });
+    chips('asChips', [{ v: '', label: 'Yourself', sub: 'Your own livery' }, { v: '*', label: 'A driver', sub: 'Pick one below' }], () => (S.driver ? '*' : ''), v => { if (v === '') { S.driver = ''; } else if (!S.driver) { UI.toast('Tap a driver in the list below', '', 1800); } buildTeams(); });
+    chips('fieldChips', [[22, 'Full grid'], [14, '14 cars'], [8, '8 cars'], [4, '4 cars']].map(([v, label]) => ({ v, label })), () => S.fieldMax, v => S.fieldMax = v);
+    const bar = (l, v) => '<span>' + l + '</span><i><u style="width:' + v + '%"></u></i>';
+    function buildTeams() {
+      const L = $('teamList'); L.innerHTML = ''; const season = AX.SEASONS[S.season];
+      $('asNote').textContent = !season ? 'The fictional field uses made-up drivers. Your car keeps your own livery.' : S.driver ? 'You are driving as ' + (AX.findDriver(S.season, S.driver).dr.n) + '. You take that seat (team colours, number and wing style), and the rest of the grid is the other drivers.' : 'You drive your own car with your own livery, in addition to the whole grid.';
+      if (!season) { L.innerHTML = '<p class="note">Pick a 2025 or 2026 season to browse teams.</p>'; UI.refreshAll(); return; }
+      season.slice().sort((a, b) => b.car - a.car).forEach(t => {
+        const el = document.createElement('div'); el.className = 'team';
+        el.innerHTML = '<h5><i style="background:' + t.c1 + ';box-shadow:inset -7px 0 0 ' + t.c2 + '"></i>' + t.name.toUpperCase() + '<span>CAR ' + t.car + ' · DRS ' + ({ trail: 'TRAILING', center: 'CENTRE PIVOT', drop: 'LEADING EDGE' })[t.drs] + '</span></h5>';
+        t.drivers.forEach(dr => {
+          const d = document.createElement('div'); d.className = 'drv' + (S.driver === dr.c ? ' on' : '');
+          d.innerHTML = '<b>' + dr.no + '</b><div class="nm">' + dr.n + '<small>' + dr.c + ' · overall ' + Math.round(AX.driverRating(t, dr)) + '</small></div><div class="bars">' + bar('PACE', dr.pace) + bar('CONSIST', dr.cons) + bar('WET', dr.wet) + '</div>';
+          d.onclick = () => { S.driver = S.driver === dr.c ? '' : dr.c; if (S.driver) { S.car.primary = t.c1; S.car.secondary = t.c2; S.car.number = dr.no; S.car.style = 1; Object.assign(S.setup, { fwType: t.fw, rwType: t.rw, drsAct: t.drs }); $('colP').value = t.c1; $('colS').value = t.c2; $('carNo').value = dr.no; G('applyLivery'); G('setupChanged'); } AX.save(); buildTeams(); syncSetup(); readouts(); };
+          el.appendChild(d);
+        });
+        L.appendChild(el);
+      });
+      UI.refreshAll();
+    }
+    buildTeams();
 
     // ---------------- settings
     chips('gfxChips', [{ v: 'high', label: 'High', sub: 'Shadows, dense scenery' }, { v: 'medium', label: 'Medium' }, { v: 'low', label: 'Low · Chromebook', sub: 'No shadows' }], () => S.gfx, v => { S.gfx = v; G('applyGfx'); });
@@ -142,7 +195,7 @@
   };
   UI.hints = function () {
     const k = a => '<b>' + AX.keyLabel(S.binds[a][0] || S.binds[a][1]) + '</b>';
-    $('hints').innerHTML = `${k('throttle')}${k('brake')} gas/brake &nbsp; ${k('left')}${k('right')} steer<br>${k('camera')} camera &nbsp; ${k('lookBack')} look behind<br>${k('reset')} reset &nbsp; ${k('line')} line &nbsp; ${k('ghost')} ghost<br>${k('drs')} DRS &nbsp; ${k('analysis')} analysis &nbsp; ${k('pause')} menu`;
+    $('hints').innerHTML = `${k('throttle')}${k('brake')} gas/brake &nbsp; ${k('left')}${k('right')} steer<br>${k('camera')} camera &nbsp; ${k('lookBack')} look behind<br>${k('reset')} reset &nbsp; ${k('line')} line &nbsp; ${k('ghost')} ghost<br>${k('drs')} DRS &nbsp; ${k('ers')} boost &nbsp; ${k('pit')} box<br>${k('analysis')} analysis &nbsp; ${k('pause')} menu`;
   };
   UI.toast = function (text, cls, ms) {
     const d = document.createElement('div'); d.className = 'toast ' + (cls || ''); d.textContent = text; $('toasts').appendChild(d);

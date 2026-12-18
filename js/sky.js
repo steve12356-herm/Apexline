@@ -22,11 +22,12 @@
     constructor() {
       this.mode = 'clear'; this.idx = 0; this.cover = 0.08; this.rain = 0; this.storm = 0; this.wet = 0;
       this.wind = 3; this.windDir = 0.7; this.flash = 0; this.nextBolt = 6; this.timer = 0; this.nextChange = 140;
-      this.onThunder = null; this.pending = [];
+      this.onThunder = null; this.pending = []; this.cells = []; this.trackT = 30; this.fT = 0; this.cellI = 0;
     }
     set(mode, instant) {
       this.mode = mode;
-      if (mode === 'dynamic') { this.idx = [0, 0, 1, 1, 2, 3][Math.floor(Math.random() * 6)]; this.nextChange = 90 + Math.random() * 90; }
+      if (mode === 'front') { this.idx = 0; this.cells = this.makeFront(); this.fT = 0; this.trackT = 38; }
+      else if (mode === 'dynamic') { this.idx = [0, 0, 1, 1, 2, 3][Math.floor(Math.random() * 6)]; this.nextChange = 90 + Math.random() * 90; }
       else this.idx = ORDER.indexOf(mode);
       if (instant) {
         const s = STATES[ORDER[this.idx]];
@@ -35,10 +36,51 @@
         this.wind = 2 + 5 * s.cover + 7 * s.storm;
       }
     }
+    // a scripted storm front for 'Dry to storm' races: a big cell plus a few lighter ones drift across the circuit (positions in km from the track)
+    makeFront() {
+      const rnd = (a, b) => a + Math.random() * (b - a), cells = [], dir = rnd(0, 6.283);
+      const mk = (I, r, sp, tFringe, miss) => {
+        const d0 = r + sp * tFringe, ax = Math.cos(dir), ay = Math.sin(dir), px = -ay, py = ax, off = rnd(-miss, miss);
+        return { x: ax * d0 + px * off, y: ay * d0 + py * off, vx: -ax * sp, vy: -ay * sp, r, I, base: I };
+      };
+      cells.push(mk(0.55, 3.8, rnd(0.016, 0.026), rnd(95, 170), 2.4));      // a lighter shower arrives first
+      cells.push(mk(1.0, 7.5, rnd(0.022, 0.034), rnd(270, 420), 1.8));       // the main storm
+      if (Math.random() < 0.6) cells.push(mk(0.5, 4.5, rnd(0.02, 0.03), rnd(700, 950), 3));
+      return cells;
+    }
+    // cells for the radar display; other modes show a flat blob that matches the present weather
+    radarCells() {
+      if (this.mode === 'front') return this.cells;
+      const k = this.rain > 0.03 ? Math.min(1, 0.25 + this.rain * 0.8) : 0; return k > 0 ? [{ x: 0, y: 0, vx: 0, vy: 0, r: 11, I: k, base: k }] : [];
+    }
+    radarText() {
+      if (this.mode !== 'front') return this.rain > 0.05 ? (this.storm > 0.5 ? 'STORM OVERHEAD' : 'RAIN OVERHEAD') : 'NO RAIN IN RANGE';
+      let eta = 1e9, away = false;
+      for (const c of this.cells) {
+        const d = Math.hypot(c.x, c.y) || 1e-3, vr = -(c.x * c.vx + c.y * c.vy) / d;
+        if (c.base < 0.3) continue;
+        if (d < c.r * 0.75) away = away || vr < 0; else if (vr > 0.002) eta = Math.min(eta, (d - c.r * 0.7) / vr);
+      }
+      const mmss = e => Math.floor(e / 60) + ':' + String(Math.floor(e % 60)).padStart(2, '0');
+      if (this.cellI > 0.12) return (this.storm > 0.5 ? 'STORM OVERHEAD' : 'RAIN OVERHEAD') + (eta < 1e8 ? ' · NEXT CELL ' + mmss(eta) : away ? ' · CLEARING' : '');
+      if (eta < 1e8) return 'RAIN IN ' + mmss(eta);
+      return this.fT > 60 ? 'RADAR CLEAR' : 'SCANNING…';
+    }
     get target() { return STATES[ORDER[this.idx]]; }
     get stateName() { return STATES[ORDER[this.idx]].label; }
     get wetLabel() { return this.wet < 0.06 ? 'Dry' : this.wet < 0.3 ? 'Damp' : this.wet < 0.65 ? 'Wet' : 'Flooded'; }
     update(dt, sunStrength) {
+      // track temperature follows sun, cloud and wetness slowly
+      const ttg = 16 + 30 * sunStrength * (1 - 0.75 * this.cover) - 13 * this.wet + (this.mode === 'front' && this.fT < 200 ? 4 : 0);
+      this.trackT += (ttg - this.trackT) * Math.min(1, dt / 70);
+      if (this.mode === 'front') {
+        this.fT += dt; let m = 0;
+        for (const c of this.cells) {
+          c.x += c.vx * dt; c.y += c.vy * dt; const d = Math.hypot(c.x, c.y) / c.r, f = d >= 1 ? 0 : d <= 0.35 ? 1 : (1 - d) / 0.65;
+          c.I = c.base * f * f * (3 - 2 * f) ; if (c.I > m) m = c.I;
+        }
+        this.cellI = m; this.idx = m < 0.06 ? 0 : m < 0.14 ? 1 : m < 0.26 ? 2 : m < 0.42 ? 3 : m < 0.78 ? 4 : 5;
+      }
       if (this.mode === 'dynamic') {
         this.timer += dt;
         if (this.timer > this.nextChange) {

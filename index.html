@@ -65,6 +65,7 @@ canvas#drops{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z
 #tower .row u{text-decoration:none;margin-left:auto;color:var(--dim);font-size:13px}
 #center{top:22%;left:50%;transform:translateX(-50%);text-align:center;width:90%}
 #msg{font-size:54px;font-weight:700;letter-spacing:.06em;text-shadow:0 2px 14px rgba(0,0,0,.6);transition:opacity .3s}
+#flagbar{position:absolute;top:92px;left:50%;transform:translateX(-50%);padding:5px 18px;border-radius:6px;font-family:var(--num);font-weight:700;font-size:20px;letter-spacing:.2em;color:#111;background:#ffc400;box-shadow:0 0 18px rgba(255,196,0,.5);animation:fb 1s steps(2) infinite;z-index:6}#flagbar.hide{display:none}@keyframes fb{50%{opacity:.55}}
 #msg.warn{color:var(--bad)}#msg.good{color:var(--good)}#msg.pb{color:var(--purple)}
 #sub{font-size:20px;color:#dfe5f0;letter-spacing:.08em;text-shadow:0 2px 10px rgba(0,0,0,.7);margin-top:4px}
 #lights{top:11%;left:50%;transform:translateX(-50%);display:flex;gap:14px;padding:12px 18px}
@@ -142,6 +143,7 @@ button.go:hover{filter:brightness(1.1)}button.ghost{background:rgba(255,255,255,
 #drsbox.open{background:rgba(56,224,138,.9);color:#04140b;box-shadow:0 0 26px rgba(56,224,138,.7)}
 #drsbox.off2{opacity:.55}
 #batbox{position:fixed;bottom:196px;left:calc(50% + 118px);display:flex;align-items:center;gap:8px;padding:6px 12px;font-family:var(--num);font-size:11px;letter-spacing:.18em;color:var(--dim)}
+#pubox{position:fixed;bottom:196px;right:calc(50% + 118px);display:flex;align-items:center;gap:10px;padding:6px 14px;font-family:var(--num);font-size:13px;letter-spacing:.16em;color:var(--dim);cursor:pointer;pointer-events:auto}#pubox b,#pubox #puName{font-weight:700}#pubox kbd{font-size:11px;padding:1px 6px;border:1px solid rgba(255,255,255,.35);border-radius:4px;color:var(--txt)}#pubox small{font-size:10px;color:#ffd84a;letter-spacing:.1em}#pubox.full{border-color:rgba(255,255,255,.55);box-shadow:0 0 18px rgba(255,255,255,.22)}
 #batbox .bt{width:96px;height:10px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden}#batbox i{display:block;height:100%;width:100%;background:#38e08a;transition:background .2s}
 #batbox b{font-size:13px;color:var(--txt);width:36px;text-align:right;letter-spacing:0}#batbox.on{border-color:rgba(255,200,60,.8);box-shadow:0 0 22px rgba(255,200,60,.45)}#batbox.on i{background:#ffc83c}
 
@@ -228,6 +230,7 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
   </div>
   <div id="tower" class="card hide" data-hud="tower"></div>
   <div id="center"><div id="msg"></div><div id="sub"></div></div>
+  <div id="flagbar" class="hide"></div>
   <div id="lights" class="card hide"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="gauge" class="card" data-hud="gauge">
     <div id="leds"></div>
@@ -237,6 +240,7 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
     <div id="badges"><span id="bTyre">SLICK</span><span id="bTC">TC</span><span id="bABS">ABS</span><span id="bLine">LINE</span><span id="bDRS">DRS</span></div>
   </div>
   <div id="drsbox" class="card" data-hud="gauge">DRS</div>
+  <div id="pubox" class="card hide"><span id="puName">EMPTY</span><kbd id="puKey">J</kbd><small id="puAct"></small></div>
   <div id="batbox" class="card" data-hud="gauge"><span>BATTERY</span><div class="bt"><i id="batFill"></i></div><b id="batPct">100%</b></div>
   <div id="limbadge" class="card hide">PIT LIMITER <b id="limV">80</b> KM/H</div>
   <div id="pitmenu" class="card hide" data-hud="gauge"><div class="ph"><span>TYRES</span><em id="pmDist"></em></div><div id="pmChips"></div><div class="ph" style="margin-top:8px"><span>WINGS</span></div><div id="pmWings"></div><button id="pmBox">BOX THIS LAP</button></div>
@@ -266,7 +270,7 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
         <h4>MODE</h4><div class="modes" id="modes"></div>
         <div id="lapsRow" class="hide"><h4>RACE LENGTH</h4><div class="chips" id="lapsChips"></div></div>
         <div id="ghostRow"><h4>GHOST CAR</h4><div class="chips" id="ghostChips"></div></div>
-        <h4>CIRCUIT</h4><div id="circuits"></div>
+        <h4>CIRCUIT</h4><div class="chips" id="circFilter"></div><div id="circuits" style="margin-top:8px"></div>
       </section>
       <section class="pane" data-pane="conditions">
         <h4>WEATHER</h4><div class="chips" id="wxChips"></div>
@@ -277,6 +281,17 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
         <div class="chips" id="hourChips"></div>
         <h4>TIME FLOW</h4><div class="chips" id="flowChips"></div>
       </section>
+      <section class="pane" data-pane="online">
+        <h4>PLAY ONLINE</h4>
+        <p class="note">Race friends in real time, up to 22 players. One person <b>hosts a room</b> and shares the 5-character code; everyone else types it in and presses <b>Join</b>. The <b>host</b> chooses <b>Race vs AI</b> mode, the circuit and the race length (Session tab) and the weather (Conditions tab; storm fronts and dynamic weather are not available online), then presses <b>Start online race</b>. Everyone races with their own livery and name. No AI cars, power-ups or safety car online.</p>
+        <div class="row2"><label>Your name</label><input id="mpName" maxlength="14" placeholder="Player" style="width:160px"></div>
+        <div class="row2"><label>Host a room</label><button class="ghost" id="mpHost">HOST A ROOM</button></div>
+        <div class="row2"><label>Join a room</label><span><input id="mpCode" maxlength="5" placeholder="CODE" style="width:90px;text-transform:uppercase;letter-spacing:.2em"> <button class="ghost" id="mpJoin">JOIN</button></span></div>
+        <div id="mpStatus" class="note" style="margin-top:10px"></div>
+        <div id="mpRoom" class="hide"><h4>ROOM <b id="mpCodeShow"></b></h4><div id="mpList" class="chips" style="flex-direction:column;align-items:stretch"></div>
+          <div style="margin-top:10px"><button class="go hide" id="mpStart">START ONLINE RACE</button> <button class="ghost" id="mpLeave">LEAVE ROOM</button></div></div>
+        <p class="note">Online play uses direct connections between players (WebRTC) with a free public matchmaking server, no account needed. A strict firewall or some mobile networks can block it. The host needs a decent upload connection: about 12 players or fewer is comfortable on home internet. If someone pauses, their car stops for the others. Collisions are felt on your own screen only, so contact can look slightly different for each driver.</p>
+      </section>
       <section class="pane" data-pane="car">
         <h4>LIVERY</h4>
         <div class="row2"><label>Primary</label><input type="color" id="colP"><label style="flex:0 0 90px;margin-left:12px">Secondary</label><input type="color" id="colS"><label style="flex:0 0 70px;margin-left:12px">Number</label><input type="number" id="carNo" min="0" max="99" value="7"></div>
@@ -286,6 +301,8 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
         <h4>WEAR &amp; DAMAGE</h4>
         <div class="row2"><label>Tyre wear</label><div class="chips" id="wearChips"></div></div>
         <div class="row2"><label>Collision damage</label><div class="chips" id="dmgChips"></div></div>
+        <div class="row2"><label>Power-ups</label><div class="chips" id="puChips"></div></div>
+        <p class="note">Power-up mode (races and free driving): drive through the mystery boxes on the road to pick up one item — <b>Boost</b> (extra power), <b>Shield</b> (no damage, ignore oil), <b>Oil slick</b> (drop it behind you), <b>Pulse</b> (slows the nearest car ahead) or <b>Pit crew</b> (fresh tyres and a patched-up car). Press the Use power-up key (J / U) or tap the item card. The AI cars collect and use them too. Leaders tend to get defensive items, cars at the back get catch-up items.</p>
         <p class="note">With damage on, impacts break wings, wheels and bodywork: you lose downforce, grip, steering accuracy and power. Stop (under 10 km/h) and press the pit key, or use the button below, to fit fresh tyres and repair the car.</p>
         <div style="margin-top:8px"><button class="ghost" id="btnFit">FIT NEW TYRES &amp; REPAIR</button></div>
         <h4>DRIVER ASSISTS</h4><div class="chips" id="assistChips"></div>
@@ -355,8 +372,14 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
         <p><b>Pit stops</b> — Press the pit key to <b>box this lap</b>, follow the pit lane at the limiter, stop in your box, then tap <b>Space</b> three times as the marker crosses the green zone (wheels off, wheels on, release on green). Pick tyres and a wing preset from the small pit menu first.</p>
         <p><b>Set-up</b> — The Set-up tab has wing presets (Speed, Macarena, Balanced, Control, Max downforce), wing level and shape sliders, DRS flap style, final drive and eight individual gear ratios, and brake bias and pressure. In a race, changes are fitted when you next pit.</p>
         <p><b>Teams</b> — The Teams tab has 2025 and 2026 grids with skill ratings. Drive as yourself or take a driver's seat; the other drivers fill the grid, each with their own pace, consistency and wet-weather skill.</p>
+        <p><b>Real circuits</b> — The Session tab lists 24 real calendar circuits, drawn from open map data in their true shape (flat for now: no hills or banking yet), next to the original fictional ones. Use the filter above the list.</p>
+        <p><b>Rivals &amp; safety car</b> — AI drivers now run wide, lock up and sometimes spin, more often on the wrong tyres, and they pit for inters, wets or fresh rubber. Yellow flags warn you of a stopped car ahead. If a car is stranded, the <b>safety car</b> comes out: stay behind it, no overtaking, and racing restarts when it dives into the pits.</p>
+        <p><b>Hills &amp; banking</b> — Circuits now rise and fall (the real circuits use approximate hand-made height profiles, not survey data) and some corners are banked. Uphill slows you and downhill pushes you on; banked corners press you into the road and give extra grip, crests make the car light. The AI cars slow for hills too. The track map and lap data are still drawn flat.</p>
+        <p><b>Crashes</b> — With collision damage on, big impacts tear off front-wing halves, the rear wing and wheels. The parts bounce, roll and stay where they stop, shards scatter, and a really hard hit can start a fire (the marshals put it out after a few seconds). Wheels on the road can hurt other cars. Debris on the racing surface can bring out the safety car in a race; the marshals clear it when the safety car comes in. A wing or wheel is replaced at your pit stop or with the Fit new tyres &amp; repair button. A missing wheel costs grip and speed.</p>
+        <p><b>Power-ups</b> — Switch Power-ups on in the Car tab to play a race or free drive with mystery boxes on the track. Drive through a box to collect an item and press <b>J</b> (or <b>U</b>) to use it: Boost, Shield, Oil slick, Pulse or Pit crew. The AI cars pick up and use them too, so watch for oil and pulses from behind.</p>
+        <p><b>Online</b> — The Online tab lets you host a room or join one with a 5-character code, up to 22 players. The host picks the circuit, laps and weather and starts the race; everyone waits on the grid until all are ready, then the lights go. Pit stops, damage and debris work as usual; the AI cars, power-ups and safety car are off online. Leave the room before playing offline again.</p>
         <p><b>Radar</b> — The weather panel shows rain cells approaching the circuit with an ETA. Pick <b>Storm front</b> in Conditions for a dry start that turns into a real storm.</p>
-        <p style="color:var(--dim)">An original fan-style racing game. Circuits and cars are fictional; the Teams tab uses real team and driver names purely as labels, with approximate ratings that are the game's own.</p>
+        <p style="color:var(--dim)">An original fan-style racing game. The original circuits and cars are fictional. Real circuit layouts come from open map data and the Teams tab uses real team and driver names purely as labels, with approximate ratings that are the game's own.</p>
       </section>
     </div>
     <footer><button class="go" id="btnStart">START</button><span id="loadmsg"></span></footer>
@@ -365,11 +388,17 @@ window.addEventListener('error',function(e){var b=document.getElementById('bootM
 <div id="boot"><div class="logo">APEX<b>LINE</b></div><div class="bar"><i></i></div><p id="bootMsg">LOADING ENGINE…</p></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/circuits.js"></script>
+<script src="js/elevation.js"></script>
 <script src="js/tracks.js"></script>
 <script src="js/physics.js"></script>
 <script src="js/sky.js"></script>
 <script src="js/car.js"></script>
 <script src="js/world.js"></script>
+<script src="js/debris.js"></script>
+<script src="js/powerups.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/net.js"></script>
 <script src="js/pit.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/teams.js"></script>

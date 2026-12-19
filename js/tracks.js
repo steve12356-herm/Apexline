@@ -41,7 +41,7 @@
       width: 14, theme: 'alpine', seed: 71,
       pts: [[0,0],[7,0],[14,0],[20,-0.5],[26,1.5],[29.5,5.5],[28,10],[23.5,12],[19,10.5],[16,13.5],[17.5,18],[13,21],[6.5,20],[2,16.5],[-3,17.5],[-8,15],[-9.5,9.5],[-6,5.5],[-6.5,1.5]]
     }
-  ].concat(NEW_CIRCUITS);
+  ].concat(NEW_CIRCUITS, (root.AX && root.AX.REAL_CIRCUITS) || []);
 
   function crCentripetal(p0, p1, p2, p3, u) {
     const kn = (t, a, b) => t + Math.pow(Math.hypot(b[0] - a[0], b[1] - a[1]), 0.5);
@@ -95,7 +95,7 @@
     const rot = (arr) => { const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = arr[(i + best) % N]; return o; };
     X = rot(X); Y = rot(Y);
 
-    const T = { id: def.id, name: def.name, blurb: def.blurb, theme: def.theme, seed: def.seed, N, ds, L: N * ds, w: def.width, halfW: def.width / 2 };
+    const T = { id: def.id, name: def.name, real: !!def.real, loc: def.loc || '', km: def.km || 0, blurb: def.blurb, theme: def.theme, seed: def.seed, N, ds, L: N * ds, w: def.width, halfW: def.width / 2 };
     T.x = X; T.y = Y;
     T.tx = new Float64Array(N); T.ty = new Float64Array(N); T.nx = new Float64Array(N); T.ny = new Float64Array(N);
     for (let i = 0; i < N; i++) {
@@ -111,6 +111,8 @@
     let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
     for (let i = 0; i < N; i++) { minx = Math.min(minx, X[i]); maxx = Math.max(maxx, X[i]); miny = Math.min(miny, Y[i]); maxy = Math.max(maxy, Y[i]); }
     T.bounds = { minx, maxx, miny, maxy };
+    T.kerbW = 1.3; T.runoff = 5.5;
+    if (root.AX && root.AX.makeElevation) root.AX.makeElevation(T, def, best); else { T.h = new Float32Array(N); T.grade = new Float32Array(N); T.bank = new Float32Array(N); T.tanB = new Float32Array(N); T.h0 = 0; T.hAt = () => 0; T.surfH = () => 0; T.slopeAt = () => [0, 0]; T.edgeD = 20; }
     // kerbs: on the inside of corners
     T.kerbW = 1.3; T.kerbL = new Float32Array(N); T.kerbR = new Float32Array(N);
     { const rawL = new Float32Array(N), rawR = new Float32Array(N);
@@ -195,6 +197,35 @@
       T.drs = keep.map((z, n) => ({ n, s0: z.i0 * ds, s1: z.i1 * ds, len: z.len, i0: z.i0, i1: z.i1 }));
       T.drsAt = function (s) { for (const z of T.drs) { if (z.s0 <= z.s1 ? (s >= z.s0 && s <= z.s1) : (s >= z.s0 || s <= z.s1)) return z.n; } return -1; };
     }
+    // ------------------------------------------------------------ pit lane (procedural: side, length, boxes and limit differ per circuit)
+    {
+      let sd = 0; for (let q = 0; q < T.id.length; q++) sd = (Math.imul(sd, 31) + T.id.charCodeAt(q)) | 0;
+      const r = k => { let h = Math.imul(sd ^ Math.imul(k + 1, 0x9E3779B1), 0x85EBCA6B); h ^= h >>> 13; h = Math.imul(h, 0xC2B2AE35); h ^= h >>> 16; h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D); h ^= h >>> 12; return (h >>> 0) / 4294967295; };
+      const th = 0.004; let Bk = 0; while (Bk < N / 2 && Math.abs(T.ks[(N - 1 - Bk) % N]) < th) Bk++; let Fw = 0; while (Fw < N / 2 && Math.abs(T.ks[Fw % N]) < th) Fw++;
+      Bk *= ds; Fw *= ds;
+      const P = { side: r(1) < 0.5 ? 1 : -1 };
+      const minSE = def.real ? 230 : 0; // real circuits can have short start straights: the pit lane still needs room
+      P.sE0 = -Math.max(Math.min(Bk * 0.92, 300 + r(2) * 170), minSE); P.sE1 = P.sE0 + 70;
+      P.sX1 = Math.max(Math.min(Fw * 0.9, 280 + r(3) * 190), minSE); P.sX0 = P.sX1 - 70;
+      if (def.real) { // put the lane on the outside of whatever bend it runs past, so it never folds over itself
+        let sk = 0; for (let q = Math.round(P.sE0 / ds); q <= Math.round(P.sX1 / ds); q++) sk += T.ks[((q % N) + N) % N];
+        P.side = sk > 0 ? -1 : 1;
+      }
+      const mid = P.sX0 - P.sE1; P.nBox = mid > 200 ? 10 + Math.floor(r(4) * 3) : 8;
+      P.spacing = Math.min(16.5, (mid - 50) / P.nBox);
+      const sB0 = P.sE1 + (mid - P.nBox * P.spacing) * (0.25 + 0.5 * r(5)) + P.spacing / 2;
+      P.boxes = []; for (let k = 0; k < P.nBox; k++) P.boxes.push(sB0 + k * P.spacing);
+      P.myBox = 2 + Math.floor(r(6) * (P.nBox - 4)); P.stopRel = P.boxes[P.myBox];
+      P.dW = T.halfW + 1.5; P.dIn = T.halfW + 2.2; P.laneW = 5.4 + r(7) * 0.9; P.dOut = P.dIn + P.laneW; P.dC = P.dIn + 1.9;
+      P.limit = r(8) < 0.2 ? 16.7 : 22.2; P.hue = Math.floor(r(9) * 360); P.wallH = 0.9 + r(10) * 0.35; P.style = Math.floor(r(11) * 3);
+      T.pit = P;
+      const half = T.L / 2;
+      T.relOf = s => { let x = s % T.L; if (x < 0) x += T.L; return x > half ? x - T.L : x; };
+      P.outerAt = rel => rel < P.sE0 || rel > P.sX1 ? 0 : rel < P.sE1 ? T.halfW + 0.4 + (P.dOut - T.halfW - 0.4) * (rel - P.sE0) / (P.sE1 - P.sE0) : rel > P.sX0 ? P.dOut + (T.halfW + 0.4 - P.dOut) * (rel - P.sX0) / (P.sX1 - P.sX0) : P.dOut;
+      P.wallAt = rel => rel >= P.sE1 && rel <= P.sX0;
+      T.pitRoad = (i, d) => { const dd = d * P.side; if (dd < T.halfW) return false; const o = P.outerAt(T.relOf(i * ds)); return o > 0 && dd <= o; };
+    }
+
     T.validate = function () {
       // minimum separation between distant parts of the circuit, and tightest radius
       let minSep = 1e9, minR = 1e9;

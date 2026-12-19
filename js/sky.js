@@ -371,7 +371,7 @@
     constructor(scene, n) {
       this.n = n; this.i = 0;
       this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.life = new Float32Array(n); this.maxLife = new Float32Array(n);
-      this.size = new Float32Array(n); this.alpha = new Float32Array(n); this.color = new Float32Array(n * 3); this.grow = new Float32Array(n); this.s0 = new Float32Array(n);
+      this.fl = new Float32Array(n).fill(0.05); this.size = new Float32Array(n); this.alpha = new Float32Array(n); this.color = new Float32Array(n * 3); this.grow = new Float32Array(n); this.s0 = new Float32Array(n);
       const g = new T3.BufferGeometry();
       this.aPos = new T3.BufferAttribute(this.pos, 3); this.aSize = new T3.BufferAttribute(this.size, 1); this.aAlpha = new T3.BufferAttribute(this.alpha, 1); this.aCol = new T3.BufferAttribute(this.color, 3);
       for (const a of [this.aPos, this.aSize, this.aAlpha, this.aCol]) a.setUsage(T3.DynamicDrawUsage);
@@ -387,11 +387,11 @@
       this.mesh = new T3.Points(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 15;
       scene.add(this.mesh);
     }
-    emit(x, y, z, vx, vy, vz, size, grow, life, alpha, r, g, b) {
+    emit(x, y, z, vx, vy, vz, size, grow, life, alpha, r, g, b, floorY) {
       const i = this.i; this.i = (this.i + 1) % this.n; const o = i * 3;
       this.pos[o] = x; this.pos[o + 1] = y; this.pos[o + 2] = z; this.vel[o] = vx; this.vel[o + 1] = vy; this.vel[o + 2] = vz;
       this.life[i] = life; this.maxLife[i] = life; this.s0[i] = size; this.grow[i] = grow; this.alpha[i] = alpha; this.size[i] = size;
-      this.color[o] = r; this.color[o + 1] = g; this.color[o + 2] = b;
+      this.color[o] = r; this.color[o + 1] = g; this.color[o + 2] = b; this.fl[i] = floorY == null ? 0.05 : floorY;
     }
     update(dt, light, scaleY) {
       const n = this.n;
@@ -401,7 +401,7 @@
         this.vel[o + 1] -= 3.0 * dt; const damp = Math.exp(-1.6 * dt);
         this.vel[o] *= damp; this.vel[o + 2] *= damp;
         if (this.vel[o + 1] < -1.5) this.vel[o + 1] = -1.5;
-        this.pos[o] += this.vel[o] * dt; this.pos[o + 1] = Math.max(0.05, this.pos[o + 1] + this.vel[o + 1] * dt); this.pos[o + 2] += this.vel[o + 2] * dt;
+        this.pos[o] += this.vel[o] * dt; this.pos[o + 1] = Math.max(this.fl[i], this.pos[o + 1] + this.vel[o + 1] * dt); this.pos[o + 2] += this.vel[o + 2] * dt;
         this.size[i] = this.s0[i] + this.grow[i] * t;
         this.alpha[i] = this.alpha[i] * (1 - Math.min(1, dt * 1.4 * (0.3 + t)));
       }

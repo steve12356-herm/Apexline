@@ -173,7 +173,7 @@
     const R = rng(T.seed * 7919 + (seed || 0));
 
     // ---- helpers
-    const Wp = (i, off, y) => [T.x[i] + T.nx[i] * off, y, -(T.y[i] + T.ny[i] * off)];
+    const Wp = (i, off, y) => [T.x[i] + T.nx[i] * off, y + T.hAt(i, off), -(T.y[i] + T.ny[i] * off)]; // sample, lateral offset, height above the road surface
     function ribbon(i0, i1, offA, offB, y, vScale, uvMode) {
       // offA/offB: numbers or functions(i). Ensures offB > offA per sample.
       const fa = typeof offA === 'function' ? offA : () => offA, fb = typeof offB === 'function' ? offB : () => offB;
@@ -211,7 +211,7 @@
     const lineI = 0, a0 = T.at(0);
     {
       const g = new T3.PlaneGeometry(T.w, 1.4, 1, 1); g.rotateX(-Math.PI / 2);
-      const m = new T3.Mesh(g, mCheck); m.position.set(a0.x, 0.02, -a0.y); group.add(m);
+      const m = new T3.Mesh(g, mCheck); m.position.set(a0.x, 0.02 + T.h[0], -a0.y); group.add(m);
       // plane long axis is X; its width along X is T.w -> orient so X axis aligns across track: rotate by +90deg from heading
       m.rotation.y = Math.atan2(a0.ty, a0.tx) + Math.PI / 2; disposables.push(g);
     }
@@ -243,6 +243,34 @@
       lineMesh.renderOrder = 3; lineMesh.visible = AX.S ? AX.S.line !== false : true; group.add(lineMesh);
     }
     world.setLine = on => { if (lineMesh) lineMesh.visible = !!on; };
+    // live racing line: forward-simulates the player's speed along the line.
+    // green = accelerate, red = brake, white = lift / hold, faint grey = beyond the look-ahead window
+    const LW = 190, lineTgt = new Float32Array(N * 3), lineCur = new Float32Array(N * 3), simV = new Float32Array(LW + 2), limV = new Float32Array(LW + 2);
+    for (let i = 0; i < N; i++) { lineTgt[i * 3] = lineTgt[i * 3 + 1] = lineTgt[i * 3 + 2] = 0.30; }
+    lineCur.set(lineTgt);
+    const GREEN = [0.05, 0.9, 0.22], RED = [1, 0.06, 0.06], WHITE = [0.95, 0.95, 0.95];
+    world.updateLine = (i0, v, gf, dt) => {
+      if (!lineMesh || !line || !lineMesh.visible) return;
+      const colA = lineMesh.geometry.attributes.color, arr = colA.array, ab = 34 * Math.max(0.6, gf), cnt = N + 1;
+      // brake-limited speed envelope (backwards pass)
+      for (let k = 0; k <= LW; k++) limV[k] = line.v[(i0 + k) % N] * gf * 0.985;
+      for (let k = LW - 1; k >= 0; k--) { const j = (i0 + k) % N, lim = Math.sqrt(limV[k + 1] * limV[k + 1] + 2 * ab * line.dsL[j]); if (lim < limV[k]) limV[k] = lim; }
+      let vs = v; const fade = 0.3;
+      for (let k = 0; k < LW; k++) {
+        const j = (i0 + k) % N, L = limV[k], ratio = vs / Math.max(L, 5), ramp = limV[k + 1] < L * 0.993; let c;
+        if (ratio > 1.05 || (ramp && ratio > 0.965)) { c = RED; vs = Math.max(limV[k + 1], vs - ab * line.dsL[j] / Math.max(vs, 8)); }
+        else if (ratio < 0.955) { c = GREEN; vs = Math.min(L, Math.sqrt(vs * vs + 2 * (11 * (1 - Math.pow(vs / 95, 1.5)) + 1.4) * line.dsL[j])); }
+        else { c = WHITE; vs += (L - vs) * 0.2; }
+        const o = j * 3; lineTgt[o] = c[0]; lineTgt[o + 1] = c[1]; lineTgt[o + 2] = c[2];
+      }
+      for (let k = LW; k < N; k++) { const o = ((i0 + k) % N) * 3; lineTgt[o] = lineTgt[o + 1] = lineTgt[o + 2] = fade; }
+      for (let i = 0; i < N; i++) { // ease towards the target colour so changes do not flicker
+        const o = i * 3, ke = Math.min(1, dt * 9);
+        lineCur[o] += (lineTgt[o] - lineCur[o]) * ke; lineCur[o + 1] += (lineTgt[o + 1] - lineCur[o + 1]) * ke; lineCur[o + 2] += (lineTgt[o + 2] - lineCur[o + 2]) * ke;
+      }
+      for (let k = 0; k < cnt; k++) { const o = (k % N) * 3, r = lineCur[o] * lineCur[o], g2 = lineCur[o + 1] * lineCur[o + 1], b = lineCur[o + 2] * lineCur[o + 2]; arr[k * 6] = r; arr[k * 6 + 1] = g2; arr[k * 6 + 2] = b; arr[k * 6 + 3] = r; arr[k * 6 + 4] = g2; arr[k * 6 + 5] = b; }
+      colA.needsUpdate = true;
+    };
     world.wetMats = [mAsph, mRun, mKerb];
 
     // ---- barriers (walls facing the track) + tyre stacks on corner outsides
@@ -300,19 +328,28 @@
       }
       return best;
     }
-    function terrainH(x, z) {
+    // hills along the lap: nearest track sample gives the road height; it fades out into the old terrain further away
+    function elevInfo(x, z) {
+      const py = -z, cell = T.cell, fx = Math.floor(x / cell) - gx0, fy = Math.floor(py / cell) - gy0;
+      if (fx < 0 || fy < 0 || fx >= GW || fy >= GH || dfield[fy * GW + fx] >= 8.5) return [0, 0];
+      const q = T.nearestGlobal(x, py), ad = Math.abs(q.d), hr = T.hAt(q.i, q.d), w = 1 - smooth(T.edgeD + 4, T.edgeD + 300, ad);
+      return [hr * w, (1 - smooth(T.halfW + 0.5, T.halfW + 5, ad)) * 0.7];
+    }
+    world.elevAt = (x, z) => elevInfo(x, z)[0];
+    function terrainH0(x, z) {
       const d = distToTrack(x, z); const mask = smooth(70, 420, d);
       const edge = 1 - smooth(span * 0.38, span * 0.5, Math.max(Math.abs(x - cx), Math.abs(z - cz)));
       const n = fbm(x * 0.0011, z * 0.0011, T.seed, 5), ridge = Math.abs(fbm(x * 0.0021 + 9, z * 0.0021, T.seed + 3, 3) - 0.5) * 2;
       const hh = (n - 0.32) * th.hill * 2.0 + (1 - ridge) * th.hill * 0.5;
       return Math.max(-3, hh) * mask * edge - 0.02;
     }
+    const terrainH = (x, z) => terrainH0(x, z) + elevInfo(x, z)[0]; // surface height, used to stand trees and rocks on the ground
     world.terrainH = terrainH;
     {
       const g = new T3.PlaneGeometry(span, span, TSEG, TSEG); g.rotateX(-Math.PI / 2); g.translate(cx, 0, cz);
       const p = g.attributes.position, cols = new Float32Array(p.count * 3), c1 = col(th.grass), rock = col(th.sand ? '#a5774f' : '#7d7a74'), snow = col('#f2f5fa');
       for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), z = p.getZ(i), h = terrainH(x, z); p.setY(i, h);
+        const x = p.getX(i), z = p.getZ(i), h = terrainH0(x, z), ei = elevInfo(x, z); p.setY(i, h + ei[0] - ei[1]);
         let c = c1.clone(); const slopeish = smooth(28, 80, h) * 0.8; c.lerp(rock, slopeish);
         if (th.snow) c.lerp(snow, smooth(45, 85, h + (fbm(x * 0.01, z * 0.01, 5, 2) - 0.5) * 30));
         const v = 0.9 + 0.2 * fbm(x * 0.02, z * 0.02, 9, 2); cols[i * 3] = c.r * v; cols[i * 3 + 1] = c.g * v; cols[i * 3 + 2] = c.b * v;
@@ -416,7 +453,7 @@
     const mWin = mat(new T3.MeshStandardMaterial({ map: tex.windows, roughness: 0.5, metalness: 0.1 })); tex.windows.repeat.set(10, 1);
     const mConc = mat(new T3.MeshStandardMaterial({ color: col('#b9bcc3'), roughness: 0.8 }));
     const furn = new T3.Group(); group.add(furn);
-    { // pit building (left side, set back)
+    if (!T.pit) { // pit building (left side, set back)
       const off = T.halfW + 20, len = 240; const [px, pz] = alongPos(40, off);
       const b = new T3.Mesh(new T3.BoxGeometry(len, 8, 14), [mConc, mConc, mConc, mConc, mWin, mWin]); b.position.set(px, 4, pz); b.rotation.y = hd; b.castShadow = true; b.receiveShadow = true; furn.add(b);
       const roof = new T3.Mesh(new T3.BoxGeometry(len + 2, 0.8, 18), new T3.MeshStandardMaterial({ color: col('#4a4f59'), roughness: 0.6 })); roof.position.set(px, 8.4, pz); roof.rotation.y = hd; roof.castShadow = true; furn.add(roof);
@@ -426,8 +463,8 @@
     { // grandstands (right side of the straight), local +z points away from the track
       const mCrowd = mat(new T3.MeshStandardMaterial({ map: tex.crowd, roughness: 0.9 })); const mRoof = new T3.MeshStandardMaterial({ color: col('#d6d9df'), roughness: 0.5 });
       for (const [s, len] of [[-30, 120], [150, 90], [-190, 80]]) {
-        const [px, pz] = alongPos(s, -(T.halfW + 20));
-        const holder = new T3.Group(); holder.position.set(px, 0, pz); holder.rotation.y = hd; furn.add(holder);
+        const gs = T.pit ? -T.pit.side : -1, [px, pz] = alongPos(s, gs * (T.halfW + 20));
+        const holder = new T3.Group(); holder.position.set(px, 0, pz); holder.rotation.y = hd + (gs > 0 ? Math.PI : 0); furn.add(holder);
         for (let k = 0; k < 6; k++) {
           const step = new T3.Mesh(new T3.BoxGeometry(len, 1.4, 3.2), k === 0 ? mConc : mCrowd); step.position.set(0, 0.7 + k * 1.3, k * 3.2);
           step.castShadow = true; step.receiveShadow = true; holder.add(step);
@@ -437,6 +474,8 @@
         const back = new T3.Mesh(new T3.BoxGeometry(len, 9, 0.4), mRoof); back.position.set(0, 12, 19.6); holder.add(back);
       }
     }
+    // pit lane, garages and crew (pit.js)
+    world.pit = AX.buildPitWorld ? AX.buildPitWorld({ T, group, furn, col, mat, ribbon, tex, canvasTex, applyWet, wetMats: world.wetMats, N, ds, disposables }) : null;
     // gantry with start lights (local x along the track, local z across it)
     const lampMats = [];
     {
@@ -479,7 +518,7 @@
         for (const sg of [-1, 1]) { const ed = new T3.Mesh(ribbon(z.i0, i1, sg < 0 ? -T.halfW + 0.3 : T.halfW - 1.1, sg < 0 ? -T.halfW + 1.1 : T.halfW - 0.3, 0.036, 8), mEdge); ed.renderOrder = 5; group.add(ed); }
         for (const [s, mm] of [[z.s0, mBarS], [z.s1, mBarE]]) {
           const a = T.at(s), g = new T3.PlaneGeometry(T.w - 0.8, 0.9); g.rotateX(-Math.PI / 2); disposables.push(g);
-          const m = new T3.Mesh(g, mm); m.position.set(a.x, 0.04, -a.y); m.rotation.y = Math.atan2(a.ty, a.tx) + Math.PI / 2; m.renderOrder = 6; group.add(m);
+          const m = new T3.Mesh(g, mm); m.position.set(a.x, 0.04 + T.hAt(a.i, 0), -a.y); m.rotation.y = Math.atan2(a.ty, a.tx) + Math.PI / 2; m.renderOrder = 6; group.add(m);
         }
         for (const [s, tx] of [[z.s0, tex.sign], [z.s1, tex.signEnd]]) {
           const a = T.at(s - 6), sg = 1, off = sg * (T.barrierOff - 1.2), px = a.x + a.nx * off, pz = -(a.y + a.ny * off);
@@ -569,7 +608,7 @@
         for (const sx of [-1, 1]) { const post = new T3.Mesh(new T3.BoxGeometry(0.4, 9, 0.4), mRoof2); post.position.set(sx * len / 2, 4.5, 16); holder.add(post); }
       }
     }
-    { // pit garage doors on the pit building frontage
+    if (!T.pit) { // pit garage doors on the pit building frontage
       const n = 14, dg = new T3.BoxGeometry(7.5, 3.4, 0.25), im = new T3.InstancedMesh(dg, new T3.MeshStandardMaterial({ roughness: 0.6, metalness: 0.2 }), n), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), c = new T3.Color();
       const pal = ['#d8261f', '#1f6fe0', '#f2b705', '#17a864', '#8c3fe6', '#e8e8e8', '#ff7a1a', '#0fb5c8', '#c0392b', '#2e6fd8'];
       for (let k = 0; k < n; k++) { const [px, pz] = alongPos(40 - 110 + k * 16, T.halfW + 20 - 7.15); e.set(0, hd, 0); q.setFromEuler(e); m4.compose(new T3.Vector3(px, 1.9, pz), q, new T3.Vector3(1, 1, 1)); im.setMatrixAt(k, m4); c.set(col(pal[k % pal.length])); im.setColorAt(k, c); }
@@ -585,6 +624,9 @@
       for (const d of disposables) { if (d.dispose) d.dispose(); }
     };
     world.theme = th;
+    // lift the props (grandstands, gantries, bridges, signs) onto the hills
+    { const lift = o => { if (o.isInstancedMesh) { const m4 = new T3.Matrix4(); for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); const e = m4.elements; e[13] += elevInfo(e[12], e[14])[0]; o.setMatrixAt(k, m4); } o.instanceMatrix.needsUpdate = true; } else o.position.y += elevInfo(o.position.x, o.position.z)[0]; };
+      furn.children.forEach(lift); }
     return world;
   }
 

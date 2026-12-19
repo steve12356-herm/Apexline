@@ -39,7 +39,7 @@
 
   UI.init = function () {
     // ---------------- tabs
-    const tabs = [['session', 'SESSION'], ['conditions', 'CONDITIONS'], ['car', 'CAR'], ['setup', 'SET-UP'], ['teams', 'TEAMS'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS'], ['help', 'HELP']];
+    const tabs = [['session', 'SESSION'], ['conditions', 'CONDITIONS'], ['car', 'CAR'], ['setup', 'SET-UP'], ['teams', 'TEAMS'], ['online', 'ONLINE'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS'], ['help', 'HELP']];
     const nav = $('tabs'); nav.innerHTML = '';
     tabs.forEach(([id, label], i) => {
       const b = document.createElement('button'); b.textContent = label; b.dataset.tab = id; b.onclick = () => UI.tab(id); nav.appendChild(b);
@@ -52,13 +52,14 @@
     chips('lapsChips', [1, 2, 3, 5, 8, 10, 15, 20, 30, 50].map(n => ({ v: n, label: n + (n === 1 ? ' lap' : ' laps') })), () => S.laps, v => S.laps = v);
     chips('ghostChips', [{ v: 'best', label: 'Your best', sub: 'Replay of your fastest lap' }, { v: 'ref', label: 'Reference', sub: 'Pace car on the ideal line' }, { v: 'off', label: 'Off' }], () => S.ghost, v => S.ghost = v);
     UI.syncSession = () => { $('lapsRow').classList.toggle('hide', S.mode !== 'race'); $('ghostRow').classList.toggle('hide', S.mode !== 'tt'); };
-    const cc = $('circuits'); cc.innerHTML = '';
+    const cc = $('circuits'); cc.innerHTML = ''; let circF = 'all';
     AX.TRACKS.forEach((T, i) => {
-      const d = document.createElement('div'); d.className = 'cc'; const cv = document.createElement('canvas'); cv.width = 300; cv.height = 140;
-      d.appendChild(cv); d.insertAdjacentHTML('beforeend', `<b>${T.name.toUpperCase()}</b><em>${(T.L / 1000).toFixed(2)} KM · ${T.drs.length} DRS ZONE${T.drs.length > 1 ? 'S' : ''}</em><span>${T.blurb}</span>`);
+      const d = document.createElement('div'); d.className = 'cc'; d.dataset.i = i; d.dataset.real = T.real ? '1' : '0'; const cv = document.createElement('canvas'); cv.width = 300; cv.height = 140;
+      d.appendChild(cv); d.insertAdjacentHTML('beforeend', `<b>${T.name.toUpperCase()}</b><em>${T.real ? T.loc.toUpperCase() + ' · ' : ''}${(T.L / 1000).toFixed(2)} KM · ${T.drs.length} DRS ZONE${T.drs.length > 1 ? 'S' : ''}</em><span>${T.blurb}</span>`);
       d.onclick = () => { S.circuit = i; AX.save(); refreshC(); }; cc.appendChild(d); UI.drawTrackMini(cv, T, { color: '#e8ecf4', w1: 12, w2: 5 });
     });
-    const refreshC = () => [...cc.children].forEach((d, i) => d.classList.toggle('on', i === S.circuit)); refreshC(); refreshers.push(refreshC);
+    const refreshC = () => [...cc.children].forEach(d => { d.classList.toggle('on', +d.dataset.i === S.circuit); d.style.display = circF === 'all' || (circF === 'real') === (d.dataset.real === '1') ? '' : 'none'; }); refreshC(); refreshers.push(refreshC);
+    chips('circFilter', [{ v: 'all', label: 'All', sub: AX.TRACKS.length + ' circuits' }, { v: 'real', label: 'Real calendar', sub: AX.TRACKS.filter(t => t.real).length + ' circuits' }, { v: 'fiction', label: 'Fictional', sub: AX.TRACKS.filter(t => !t.real).length + ' circuits' }], () => circF, v => { circF = v; refreshC(); });
 
     // ---------------- conditions
     chips('wxChips', [['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Overcast'], ['drizzle', 'Light rain'], ['rain', 'Heavy rain'], ['storm', 'Thunderstorm'], ['front', 'Storm front', 'Dry → shower → storm, on radar'], ['dynamic', 'Dynamic']].map(([v, label, sub]) => ({ v, label, sub })), () => S.weather, v => { S.weather = v; G('applyConditions', true); });
@@ -79,6 +80,7 @@
     chips('tyreChips', [{ v: 'soft', label: '<b style="color:#ff5964">SOFT</b>', sub: 'Most grip · wears fastest' }, { v: 'medium', label: '<b style="color:#f6c51b">MEDIUM</b>', sub: 'Balanced' }, { v: 'hard', label: '<b style="color:#f2f2f2">HARD</b>', sub: 'Least grip · lasts longest' }, { v: 'inter', label: '<b style="color:#38e08a">INTERMEDIATE</b>', sub: 'Damp / light rain' }, { v: 'wet', label: '<b style="color:#5b9bff">FULL WET</b>', sub: 'Heavy rain' }], () => S.car.tyre, v => { S.car.tyre = v; G('applyLivery'); G('fitTyres', true); });
     chips('wearChips', [{ v: true, label: 'On' }, { v: false, label: 'Off' }], () => S.wear, v => { S.wear = v; });
     chips('dmgChips', [{ v: true, label: 'On' }, { v: false, label: 'Off' }], () => S.damage, v => { S.damage = v; });
+    chips('puChips', [{ v: false, label: 'Off' }, { v: true, label: 'On', sub: 'Boxes on track' }], () => !!S.powerups, v => { S.powerups = v; });
     $('btnFit').onclick = () => G('fitTyres', false, true);
     chips('drsChips', [{ v: 'toggle', label: 'Press to toggle' }, { v: 'hold', label: 'Hold to keep open' }], () => S.drsMode, v => S.drsMode = v);
     chips('assistChips', [{ v: 'pro', label: 'Pro', sub: 'No aids' }, { v: 'standard', label: 'Standard', sub: 'TC + ABS' }, { v: 'full', label: 'Full', sub: 'TC + ABS + stability' }], () => S.assist, v => S.assist = v);
@@ -160,6 +162,23 @@
     UI.syncSession(); UI.applyHud(); UI.hints();
     $('btnResume').onclick = () => G('resume');
     $('btnStart').onclick = () => G('start');
+    // ---------------- online lobby
+    const mpNameEl = $('mpName'); mpNameEl.value = S.mpName || S.driver || '';
+    const G0 = () => AX.G;
+    $('mpHost').onclick = () => G0().mpHost(mpNameEl.value);
+    $('mpJoin').onclick = () => G0().mpJoin(mpNameEl.value, $('mpCode').value);
+    $('mpLeave').onclick = () => G0().mpLeave();
+    $('mpStart').onclick = () => G0().mpStart();
+    UI.mpRender = function () {
+      const info = G0().mpInfo ? G0().mpInfo() : null, room = $('mpRoom');
+      $('mpStatus').textContent = info ? (info.status || '') : '';
+      room.classList.toggle('hide', !(info && info.connected));
+      if (!info || !info.connected) { $('mpStart').classList.add('hide'); return; }
+      $('mpCodeShow').textContent = info.code;
+      const list = $('mpList'); list.innerHTML = '';
+      info.players.forEach((p, i) => { const d = document.createElement('div'); d.className = 'row2'; d.textContent = (i + 1) + '. ' + p.name + (p.me ? ' (you)' : '') + (i === 0 ? ' · host' : ''); list.appendChild(d); });
+      $('mpStart').classList.toggle('hide', !(info.role === 'host' && info.canStart));
+    };
   };
 
   // ---------------- key binding editor

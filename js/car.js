@@ -153,7 +153,7 @@
     opts = opts || {};
     const lite = !!opts.lite;
     const col = AXc().col, M = {};
-    const car = new T3.Group(), chassis = new T3.Group(); car.add(chassis);
+    const car = new T3.Group(), chassis = new T3.Group(); car.rotation.order = "YXZ"; car.add(chassis);
     const livTex = makeLivery(opts.primary || '#d8261f', opts.secondary || '#f4f4f4', opts.style || 0, opts.number);
     M.body = new T3.MeshPhysicalMaterial({ map: livTex, roughness: 0.3, metalness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.15 });
     M.accent = new T3.MeshPhysicalMaterial({ color: col(opts.secondary || '#f4f4f4'), roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -332,6 +332,18 @@
     const RAKE = -0.017;
     const dmgState = { fwL: 0, fwR: 0, rw: 0, rwSide: 1, fl: 0, fr: 0, rl: 0, rr: 0, body: 0, eng: 0 };
     let drsCur = -1;
+    // ---- parts that can be torn off in a crash. shed(key) hides the part and returns a copy (in world pose) to throw around as debris.
+    const goneObjs = {}, partObjs = {
+      fwL: () => [fwHalves[-1].half], fwR: () => [fwHalves[1].half],
+      rw: () => [rwMain, flap, rwEnds[-1], rwEnds[1], bw, bw2, pyl, pod, spoonM, cutOuts[0], cutOuts[1]],
+      fl: () => [wheels.fl.pivot], fr: () => [wheels.fr.pivot], rl: () => [wheels.rl.pivot], rr: () => [wheels.rr.pivot]
+    };
+    const restoreParts = (key) => { const g = goneObjs[key]; if (!g) return; for (const [o, v] of g) o.visible = v; delete goneObjs[key]; };
+    const snapParts = (objs) => {
+      car.updateWorldMatrix(true, true); const inv = new T3.Matrix4().copy(car.matrixWorld).invert(), g = new T3.Group();
+      for (const o of objs) { const c = o.clone(); c.matrixAutoUpdate = false; c.matrix.copy(inv).multiply(o.matrixWorld); g.add(c); }
+      car.matrixWorld.decompose(g.position, g.quaternion, g.scale); return g;
+    };
     const api = {
       group: car, chassis, wheels, driver, haloStrut, rainLight, M, blob, livTex, brakeDiscs: [wheels.fl.disc, wheels.fr.disc, wheels.rl.disc, wheels.rr.disc],
       setLivery(p, s, style, num) {
@@ -370,6 +382,8 @@
       // damage: values 0..1 per part
       setDamage(d) {
         Object.assign(dmgState, d);
+        for (const k of Object.keys(goneObjs)) if (dmgState[k] < 0.05) restoreParts(k); // repaired in the pits
+        const keepGone = Object.keys(goneObjs);
         for (const sgn of [-1, 1]) {
           const lv = sgn < 0 ? dmgState.fwL : dmgState.fwR, h = fwHalves[sgn];
           h.outer.visible = lv < 0.35; h.inner.rotation.x = lv > 0.7 ? 0.22 * sgn : 0; h.half.position.y = lv > 0.7 ? -0.02 : 0;
@@ -380,10 +394,19 @@
         for (const k of ['fl', 'fr', 'rl', 'rr']) {
           const w = wheels[k], v = dmgState[k], sgn = k[1] === 'r' ? 1 : -1; w.pivot.rotation.x = v > 0.5 ? 0.09 * sgn * Math.min(1, (v - 0.5) * 3) : 0; w.spin.scale.set(1, v > 0.8 ? 0.86 : 1, v > 0.8 ? 0.86 : 1);
         }
+        for (const k of keepGone) for (const [o] of goneObjs[k]) o.visible = false; // torn-off parts stay off whatever the damage code toggles
       },
+      isGone(key) { return !!goneObjs[key]; },
+      shed(key) {
+        if (goneObjs[key] || !partObjs[key]) return null;
+        const objs = partObjs[key]().filter(Boolean), g = snapParts(objs);
+        goneObjs[key] = objs.map(o => [o, o.visible]); for (const o of objs) o.visible = false;
+        return { obj: g, kind: (key === 'fl' || key === 'fr' || key === 'rl' || key === 'rr') ? 'wheel' : 'wing', part: key };
+      },
+      repairParts() { for (const k of Object.keys(goneObjs)) restoreParts(k); },
       // st: physics state. pose uses sim coords (x, y) and heading psi
       pose(st, extra) {
-        car.position.set(st.x, 0, -st.y); car.rotation.y = st.psi;
+        car.position.set(st.x, st.h || 0, -st.y); car.rotation.set(Math.atan(st.sL || 0), st.psi, Math.atan(st.sF || 0));
         const roll = AXc().clamp(st.ays * 0.0065, -0.11, 0.11), pitch = RAKE + AXc().clamp(st.axs * 0.0042, -0.06, 0.05);
         chassis.rotation.set(roll, 0, pitch);
         chassis.position.y = 0.0 + (extra ? extra.heave || 0 : 0);

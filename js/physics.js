@@ -130,8 +130,9 @@
     const clA = P.ClA * (1 - P.drsCl * drs) * (1 - 0.30 * dm.aero), cdA = P.CdA * (1 - P.drsCd * drs) * (1 + 0.12 * dm.aero);
     const aeroFront = clamp(P.aeroFront + P.drsBal * drs - 0.12 * dm.front + 0.10 * dm.rear, 0.25, 0.6);
     const df = 0.5 * 1.2 * clA * c.u * c.u;
-    const FzF = Math.max(500, W * C.b / L + df * aeroFront - C.m * c.axs * C.hcg / L);
-    const FzR = Math.max(500, W * C.a / L + df * (1 - aeroFront) + C.m * c.axs * C.hcg / L);
+    const vk = env.vertK || 1; // banking and crests press the car into (or lift it off) the road
+    const FzF = Math.max(500, W * C.b / L + df * aeroFront - C.m * c.axs * C.hcg / L) * vk;
+    const FzR = Math.max(500, W * C.a / L + df * (1 - aeroFront) + C.m * c.axs * C.hcg / L) * vk;
     c.FzF = FzF; c.FzR = FzR;
     const ua = c.u >= 0 ? Math.max(c.u, 2.5) : Math.min(c.u, -2.5);
     const aF = Math.atan2(c.v + C.a * c.r, Math.abs(ua)) - c.steer * (ua >= 0 ? 1 : -1);
@@ -152,6 +153,7 @@
     const lim_r = clamp((C.redline + 250 - c.rpm) / 250, 0, 1);
     let Fdrive = c.shiftT > 0 ? 0 : c.thr * torque(c.rpm) * (0.92 + 0.08 * (c.engine == null ? 1 : c.engine)) * (1 - 0.22 * dm.engine) * ratio * C.eff / C.rwR * lim_r;
     if (env.ers > 0 && c.shiftT <= 0 && c.u > 0.5) Fdrive += env.ers * 120000 / Math.max(c.u, 14); // battery deployment: +120 kW at the rear axle
+    if (env.boost > 0 && c.shiftT <= 0 && c.u > 0.5) Fdrive += env.boost * 150000 / Math.max(c.u, 14); // power-up boost: +150 kW
     if (c.u < -0.5) Fdrive = 0;
     // gearbox
     if (c.shiftT <= 0) {
@@ -184,8 +186,8 @@
     const FxFb = FxF * cd - FyF * sd, FyFb = FyF * cd + FxF * sd;
     const Fdr = 0.5 * 1.2 * cdA * c.u * Math.abs(c.u);
     const Froll = sg * (110 + 0.013 * df + (env.dragF + env.dragR) * 0.5 * W);
-    const du = (FxFb + FxR - Fdr - Froll) / C.m + c.r * c.v;
-    const dv = (FyFb + FyR) / C.m - c.r * c.u;
+    const du = (FxFb + FxR - Fdr - Froll) / C.m + c.r * c.v - G * (env.sF || 0);   // hills: gravity along the car
+    const dv = (FyFb + FyR) / C.m - c.r * c.u - G * (env.sL || 0);               // banking: gravity across the car (sL = how fast the road rises to the left)
     let Mz = C.a * FyFb - C.b * FyR;
     if (as.stab > 0) {
       const rRef = c.u * Math.tan(c.steer) / L, err = c.r - rRef;

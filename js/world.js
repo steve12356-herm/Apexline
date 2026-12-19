@@ -105,10 +105,20 @@
       g.fillStyle = '#15161a'; g.fillRect(0, 0, w, h);
       for (let x = 0; x < w; x += 32) for (let y = 0; y < h; y += 21) { g.fillStyle = (x / 32 + y / 21) % 2 ? '#0a0a0c' : '#1d1e23'; g.beginPath(); g.ellipse(x + 16, y + 10, 15, 9, 0, 0, 6.3); g.fill(); g.fillStyle = '#c8c8cc'; g.fillRect(x + 4, y + 8, 24, 2); }
     }, true);
+    // spectators: one tile = 8 m x 4 m of seating (4 benches), with people ~0.5 m wide, so it must be repeated, never stretched
     TEX.crowd = canvasTex(256, 128, (g, w, h) => {
-      g.fillStyle = '#23252b'; g.fillRect(0, 0, w, h); const r = rng(5);
-      for (let i = 0; i < 1800; i++) { const c = ['#e23b3b', '#f4c20d', '#3b82f6', '#f2f2f2', '#2fbf71', '#ff7a1a', '#9a5cf0'][Math.floor(r() * 7)]; g.fillStyle = c; g.fillRect(r() * w, r() * h, 2.5, 3.5); }
-      for (let y = 0; y < h; y += 16) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, y, w, 2); }
+      g.fillStyle = '#343a4a'; g.fillRect(0, 0, w, h); const r = rng(5);
+      const cl = ['#b8433c', '#3f67b5', '#dcdcdc', '#d9a21f', '#3f8a5d', '#5a5f70', '#8e5ab8', '#cf6a2a'], sk = ['#d8b08c', '#b98160', '#8d5b3c', '#f0cfae', '#6e4630'];
+      for (let row = 0; row < 4; row++) {
+        const y0 = row * 32; g.fillStyle = row % 2 ? '#2b2f3d' : '#373d4f'; g.fillRect(0, y0, w, 32);
+        for (let x = 3; x < w; x += 17 + r() * 5) {
+          if (r() < 0.1) continue;
+          g.fillStyle = cl[Math.floor(r() * cl.length)]; g.fillRect(x, y0 + 14, 13, 14);
+          g.fillStyle = sk[Math.floor(r() * sk.length)]; g.beginPath(); g.arc(x + 6.5, y0 + 9, 4.6, 0, 6.3); g.fill();
+          if (r() < 0.25) { g.fillStyle = cl[Math.floor(r() * cl.length)]; g.fillRect(x + 2, y0 + 3, 9, 3); }
+        }
+        g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, y0 + 29, w, 3);
+      }
     }, true);
     TEX.windows = canvasTex(256, 64, (g, w, h) => {
       g.fillStyle = '#d7dbe2'; g.fillRect(0, 0, w, h); g.fillStyle = '#233a55';
@@ -189,6 +199,17 @@
       disposables.push(g); return g;
     }
     const mat = (m) => { disposables.push(m); return m; };
+    // flat marking across the whole road at track position `a` (a = T.at(s)): follows banking and slope
+    function crossQuad(a, halfW, halfL, up, uRep) {
+      const pos = new Float32Array(12), uv = new Float32Array(8), nrm = new Float32Array(12); let n = 0;
+      for (const [sx, st] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const off = sx * halfW; pos.set([a.x + a.nx * off + a.tx * st * halfL, T.hAt(a.i, off) + up, -(a.y + a.ny * off + a.ty * st * halfL)], n * 3);
+        uv.set([sx < 0 ? 0 : uRep, st < 0 ? 0 : 1], n * 2); nrm.set([0, 1, 0], n * 3); n++;
+      }
+      const e1 = [pos[3] - pos[0], pos[4] - pos[1], pos[5] - pos[2]], e2 = [pos[6] - pos[0], pos[7] - pos[1], pos[8] - pos[2]], ny = e1[2] * e2[0] - e1[0] * e2[2];
+      const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.BufferAttribute(uv, 2)); g.setAttribute('normal', new T3.BufferAttribute(nrm, 3));
+      g.setIndex(ny > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]); disposables.push(g); return g;
+    }
 
     // ---- asphalt, runoff, kerbs, grid, finish line
     const mAsph = applyWet(mat(new T3.MeshStandardMaterial({ map: tex.asphalt, bumpMap: tex.asphalt, bumpScale: 0.5, roughness: 0.9, metalness: 0, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })), 'asph', { dark: 0.45, puddle: 1.0, wetRough: 0.3 });
@@ -210,10 +231,7 @@
     tex.checker.repeat.set(T.w / 5.6, 1); tex.checker.wrapS = T3.RepeatWrapping;
     const lineI = 0, a0 = T.at(0);
     {
-      const g = new T3.PlaneGeometry(T.w, 1.4, 1, 1); g.rotateX(-Math.PI / 2);
-      const m = new T3.Mesh(g, mCheck); m.position.set(a0.x, 0.02 + T.h[0], -a0.y); group.add(m);
-      // plane long axis is X; its width along X is T.w -> orient so X axis aligns across track: rotate by +90deg from heading
-      m.rotation.y = Math.atan2(a0.ty, a0.tx) + Math.PI / 2; disposables.push(g);
+      const m = new T3.Mesh(crossQuad(a0, T.halfW, 0.7, 0.02, 1), mCheck); group.add(m);
     }
     {
       const mGrid = mat(new T3.MeshBasicMaterial({ map: tex.grid, transparent: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5, depthWrite: false }));
@@ -230,7 +248,7 @@
       const sm = new Float32Array(N); for (let i = 0; i < N; i++) { let s = 0; for (let q = -6; q <= 6; q++) s += line.act[(i + q + N) % N]; sm[i] = s / 13; }
       for (let k = 0; k < cnt; k++) {
         const i = k % N, nx = -line.ty[i], ny = line.tx[i], a = sm[i];
-        pos.set([line.x[i] + nx * 0.5, 0.045, -(line.y[i] + ny * 0.5), line.x[i] - nx * 0.5, 0.045, -(line.y[i] - ny * 0.5)], k * 6);
+        pos.set([line.x[i] + nx * 0.5, T.hAt(i, line.off[i] + 0.5) + 0.06, -(line.y[i] + ny * 0.5), line.x[i] - nx * 0.5, T.hAt(i, line.off[i] - 0.5) + 0.06, -(line.y[i] - ny * 0.5)], k * 6);
         let r, g, b; if (a > 0) { r = lerp(0.9, 0.1, Math.min(1, a * 2.2)); g = lerp(0.9, 0.95, Math.min(1, a * 2.2)); b = lerp(0.9, 0.3, Math.min(1, a * 2.2)); } else { r = lerp(0.9, 1.0, Math.min(1, -a * 2.2)); g = lerp(0.9, 0.12, Math.min(1, -a * 2.2)); b = lerp(0.9, 0.1, Math.min(1, -a * 2.2)); }
         const c = col(new T3.Color(r, g, b).getHex()); // already linear-ish; keep bright
         colr.set([r * r, g * g, b * b, r * r, g * g, b * b], k * 6);
@@ -277,14 +295,14 @@
     const mBar = applyWet(mat(new T3.MeshStandardMaterial({ map: tex.barrier, roughness: 0.75, side: T3.DoubleSide })), 'bar', { dark: 0.7, puddle: 0, wetRough: 0.5 });
     tex.barrier.repeat.set(1, 1);
     for (const sgn of [1, -1]) {
-      const cnt = N + 1, pos = new Float32Array(cnt * 6), uv = new Float32Array(cnt * 4), nrm = new Float32Array(cnt * 6), idx = [];
+      const cnt = N + 1, pos = new Float32Array(cnt * 9), uv = new Float32Array(cnt * 6), nrm = new Float32Array(cnt * 9), idx = [];
       const off = sgn * T.barrierOff, H = 1.25;
-      for (let k = 0; k < cnt; k++) {
-        const i = k % N, b = Wp(i, off, 0), t = Wp(i, off, H);
-        pos.set(b, k * 6); pos.set(t, k * 6 + 3);
-        const v = k * ds / 16; uv[k * 4] = v; uv[k * 4 + 1] = 0; uv[k * 4 + 2] = v; uv[k * 4 + 3] = 1;
-        const nx = -sgn * T.nx[i], nz = sgn * T.ny[i]; nrm.set([nx, 0, nz, nx, 0, nz], k * 6);
-        if (k < cnt - 1) { const a = k * 2; if (sgn > 0) idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); else idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      for (let k = 0; k < cnt; k++) { // three rows: a skirt below ground level (hides any gap on slopes), the foot, the top
+        const i = k % N, b0 = Wp(i, off, -1.2), b = Wp(i, off, 0), t = Wp(i, off, H);
+        pos.set(b0, k * 9); pos.set(b, k * 9 + 3); pos.set(t, k * 9 + 6);
+        const v = k * ds / 16; uv.set([v, 0, v, 0, v, 1], k * 6);
+        const nx = -sgn * T.nx[i], nz = sgn * T.ny[i]; nrm.set([nx, 0, nz, nx, 0, nz, nx, 0, nz], k * 9);
+        if (k < cnt - 1) { const a = k * 3, q = (r0, r1, n0, n1) => { if (sgn > 0) idx.push(r0, n0, r1, r1, n0, n1); else idx.push(r0, r1, n0, r1, n1, n0); }; q(a, a + 1, a + 3, a + 4); q(a + 1, a + 2, a + 4, a + 5); }
       }
       const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.BufferAttribute(uv, 2)); g.setAttribute('normal', new T3.BufferAttribute(nrm, 3)); g.setIndex(idx);
       disposables.push(g); const m = new T3.Mesh(g, mBar); m.receiveShadow = true; group.add(m);
@@ -344,7 +362,9 @@
       return Math.max(-3, hh) * mask * edge - 0.02;
     }
     const terrainH = (x, z) => terrainH0(x, z) + elevInfo(x, z)[0]; // surface height, used to stand trees and rocks on the ground
-    world.terrainH = terrainH;
+    let meshH = terrainH; // replaced below by the exact height of the terrain mesh
+    let groundMinY = 0; // lowest point of the terrain: the far ground disc must sit below it, or it hides the road in valleys
+    world.terrainH = (x, z) => meshH(x, z);
     {
       const g = new T3.PlaneGeometry(span, span, TSEG, TSEG); g.rotateX(-Math.PI / 2); g.translate(cx, 0, cz);
       const p = g.attributes.position, cols = new Float32Array(p.count * 3), c1 = col(th.grass), rock = col(th.sand ? '#a5774f' : '#7d7a74'), snow = col('#f2f5fa');
@@ -354,13 +374,32 @@
         if (th.snow) c.lerp(snow, smooth(45, 85, h + (fbm(x * 0.01, z * 0.01, 5, 2) - 0.5) * 30));
         const v = 0.9 + 0.2 * fbm(x * 0.02, z * 0.02, 9, 2); cols[i * 3] = c.r * v; cols[i * 3 + 1] = c.g * v; cols[i * 3 + 2] = c.b * v;
       }
+      { // the ground may never rise above the road, kerbs or run-off, whatever the hills and banking do
+        const TW = TSEG + 1, gx0t = p.getX(0), gz0t = p.getZ(0), stX = p.getX(1) - gx0t, stZ = p.getZ(TW) - gz0t, edgeD = T.edgeD || (T.halfW + T.kerbW + T.runoff);
+        const Hy = new Float32Array(p.count); for (let i = 0; i < p.count; i++) Hy[i] = p.getY(i);
+        const loc = (x, z) => { const fx = (x - gx0t) / stX, fz = (z - gz0t) / stZ; if (!(fx >= 0 && fz >= 0 && fx < TSEG && fz < TSEG)) return null; const ix = Math.floor(fx), iz = Math.floor(fz); return [ix, iz, fx - ix, fz - iz]; };
+        const hMesh = (l) => { const a = l[1] * TW + l[0], b = a + TW, c = b + 1, d = a + 1; return l[2] + l[3] <= 1 ? Hy[a] + l[2] * (Hy[d] - Hy[a]) + l[3] * (Hy[b] - Hy[a]) : Hy[c] + (1 - l[2]) * (Hy[b] - Hy[c]) + (1 - l[3]) * (Hy[d] - Hy[c]); };
+        meshH = (x, z) => { const l = loc(x, z); return l ? hMesh(l) : terrainH(x, z); };
+        let lowered = 0;
+        for (let pass = 0; pass < 5; pass++) {
+          let ch = 0;
+          for (let i = 0; i < N; i++) for (let k = -edgeD; k <= edgeD + 0.01; k += 1.0) {
+            const x = T.x[i] + T.nx[i] * k, z = -(T.y[i] + T.ny[i] * k), l = loc(x, z); if (!l) continue;
+            const ex = hMesh(l) - (T.hAt(i, k) - 0.12);
+            if (ex > 0) { const a = l[1] * TW + l[0], b = a + TW, c = b + 1, d = a + 1, vs = l[2] + l[3] <= 1 ? [a, b, d] : [b, c, d]; for (const v of vs) Hy[v] -= ex + 0.03; ch++; }
+          }
+          lowered += ch; if (!ch) break;
+        }
+        let mn = 0; for (let i = 0; i < p.count; i++) { p.setY(i, Hy[i]); if (Hy[i] < mn) mn = Hy[i]; }
+        groundMinY = mn; world.terrainLowered = lowered;
+      }
       g.setAttribute('color', new T3.BufferAttribute(cols, 3));
       const uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 14, p.getZ(i) / 14);
       g.computeVertexNormals();
       const mT = applyWet(mat(new T3.MeshStandardMaterial({ map: tex.grass, vertexColors: true, roughness: 0.95, metalness: 0 })), 'ground', { dark: th.sand ? 0.62 : 0.55, puddle: 0.0, wetRough: 0.55 });
       const m = new T3.Mesh(g, mT); m.receiveShadow = true; group.add(m); disposables.push(g);
       const far = new T3.Mesh(new T3.CircleGeometry(12000, 24), mat(new T3.MeshStandardMaterial({ color: col(th.grass).multiplyScalar(0.8), roughness: 1 })));
-      far.rotation.x = -Math.PI / 2; far.position.set(cx, -0.5, cz); group.add(far); disposables.push(far.geometry);
+      far.rotation.x = -Math.PI / 2; far.position.set(cx, Math.min(-0.5, groundMinY - 1.5), cz); group.add(far); disposables.push(far.geometry);
     }
     // ---- distant mountains
     {
@@ -456,22 +495,46 @@
     if (!T.pit) { // pit building (left side, set back)
       const off = T.halfW + 20, len = 240; const [px, pz] = alongPos(40, off);
       const b = new T3.Mesh(new T3.BoxGeometry(len, 8, 14), [mConc, mConc, mConc, mConc, mWin, mWin]); b.position.set(px, 4, pz); b.rotation.y = hd; b.castShadow = true; b.receiveShadow = true; furn.add(b);
+      { const fd = new T3.Mesh(new T3.BoxGeometry(len, 9, 14), mConc); fd.position.set(px, -4.5, pz); fd.rotation.y = hd; furn.add(fd); }
       const roof = new T3.Mesh(new T3.BoxGeometry(len + 2, 0.8, 18), new T3.MeshStandardMaterial({ color: col('#4a4f59'), roughness: 0.6 })); roof.position.set(px, 8.4, pz); roof.rotation.y = hd; roof.castShadow = true; furn.add(roof);
       // pit-wall frontage panel
       const panel = new T3.Mesh(new T3.BoxGeometry(len, 0.5, 0.4), new T3.MeshStandardMaterial({ color: col('#2a2d35') })); const [wx, wz] = alongPos(40, T.halfW + 7); panel.position.set(wx, 1.0, wz); panel.rotation.y = hd; furn.add(panel);
     }
-    { // grandstands (right side of the straight), local +z points away from the track
-      const mCrowd = mat(new T3.MeshStandardMaterial({ map: tex.crowd, roughness: 0.9 })); const mRoof = new T3.MeshStandardMaterial({ color: col('#d6d9df'), roughness: 0.5 });
-      for (const [s, len] of [[-30, 120], [150, 90], [-190, 80]]) {
-        const gs = T.pit ? -T.pit.side : -1, [px, pz] = alongPos(s, gs * (T.halfW + 20));
-        const holder = new T3.Group(); holder.position.set(px, 0, pz); holder.rotation.y = hd + (gs > 0 ? Math.PI : 0); furn.add(holder);
-        for (let k = 0; k < 6; k++) {
-          const step = new T3.Mesh(new T3.BoxGeometry(len, 1.4, 3.2), k === 0 ? mConc : mCrowd); step.position.set(0, 0.7 + k * 1.3, k * 3.2);
-          step.castShadow = true; step.receiveShadow = true; holder.add(step);
-        }
-        const roof = new T3.Mesh(new T3.BoxGeometry(len + 4, 0.5, 22), mRoof); roof.position.set(0, 11, 9); roof.castShadow = true; holder.add(roof);
-        for (const sx of [-1, 1]) { const post = new T3.Mesh(new T3.BoxGeometry(0.5, 11, 0.5), mRoof); post.position.set(sx * len / 2, 5.5, 19); holder.add(post); }
-        const back = new T3.Mesh(new T3.BoxGeometry(len, 9, 0.4), mRoof); back.position.set(0, 12, 19.6); holder.add(back);
+    // ---- bleachers: a raked seating bank on a concrete base, set well back from the barriers (local +x along the track, +z away from it)
+    const mSeats = mat(new T3.MeshStandardMaterial({ map: tex.crowd, roughness: 0.9, side: T3.DoubleSide })), mStandC = mat(new T3.MeshStandardMaterial({ color: col('#9ea3ad'), roughness: 0.9, side: T3.DoubleSide }));
+    const mStandRoof = mat(new T3.MeshStandardMaterial({ color: col('#d6d9df'), roughness: 0.5 })), mStandFrame = mat(new T3.MeshStandardMaterial({ color: col('#59606d'), roughness: 0.6, metalness: 0.4 }));
+    const standPts = (x, z, rot, len, depth) => { const c = Math.cos(rot), sn = Math.sin(rot), out = []; for (const lx of [-len / 2, -len / 4, 0, len / 4, len / 2]) for (const lz of [-3, 0, depth / 2, depth, depth + 6]) out.push([x + lx * c + lz * sn, z - lx * sn + lz * c]); return out; };
+    const standClear = (x, z, rot, len, depth) => standPts(x, z, rot, len, depth).every(([px, pz]) => Math.abs(T.nearestGlobal(px, -pz).d) > T.barrierOff + 12);
+    function bleacher(x, z, rot, len, depth, rise, roof) {
+      const pts = standPts(x, z, rot, len, depth); let base = -1e9; for (const [px, pz] of pts) base = Math.max(base, meshH(px, pz));
+      const g = new T3.Group(); g.position.set(x, base, z); g.rotation.y = rot; g.userData.noLift = true; furn.add(g);
+      const Y0 = 0.5, sl = Math.hypot(depth, rise);
+      const add = (geo, m, px, py, pz, shadow) => { const o = new T3.Mesh(geo, m); o.position.set(px, py, pz); o.castShadow = !!shadow; o.receiveShadow = true; g.add(o); disposables.push(geo); return o; };
+      const ramp = new T3.BufferGeometry(); // the seating plane
+      ramp.setAttribute('position', new T3.BufferAttribute(new Float32Array([-len / 2, Y0, 0, len / 2, Y0, 0, len / 2, Y0 + rise, depth, -len / 2, Y0 + rise, depth]), 3));
+      ramp.setAttribute('uv', new T3.BufferAttribute(new Float32Array([0, 0, len / 8, 0, len / 8, sl / 4, 0, sl / 4]), 2));
+      const nz = -rise / sl, ny = depth / sl; ramp.setAttribute('normal', new T3.BufferAttribute(new Float32Array([0, ny, nz, 0, ny, nz, 0, ny, nz, 0, ny, nz]), 3)); ramp.setIndex([0, 2, 1, 0, 3, 2]); add(ramp, mSeats, 0, 0, 0, false);
+      const ends = new T3.BufferGeometry(), ex = len / 2; // side walls and back wall
+      ends.setAttribute('position', new T3.BufferAttribute(new Float32Array([-ex, Y0, 0, -ex, Y0, depth, -ex, Y0 + rise, depth, ex, Y0, 0, ex, Y0 + rise, depth, ex, Y0, depth, -ex, Y0, depth, ex, Y0, depth, ex, Y0 + rise, depth, -ex, Y0, depth, ex, Y0 + rise, depth, -ex, Y0 + rise, depth]), 3));
+      ends.setAttribute('normal', new T3.BufferAttribute(new Float32Array([-1, 0, 0, -1, 0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+      ends.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]); add(ends, mStandC, 0, 0, 0, true);
+      add(new T3.BoxGeometry(len + 1, 9, depth + 1.2), mStandC, 0, Y0 - 4.5, depth / 2, false); // foundation, reaches down into the ground whatever the slope
+      add(new T3.BoxGeometry(len, 1.0, 0.35), mStandC, 0, Y0 + 0.5, -0.2, true); // front wall
+      if (roof) {
+        add(new T3.BoxGeometry(len + 2, 0.35, depth + 3.5), mStandRoof, 0, Y0 + rise + 3.6, depth / 2 + 0.6, true);
+        for (let k = 0; k <= 4; k++) add(new T3.BoxGeometry(0.5, rise + 3.6, 0.5), mStandFrame, -len / 2 + k * len / 4, Y0 + (rise + 3.6) / 2, depth + 1.4, true);
+      }
+      return g;
+    }
+    { // start-straight stands, on the side away from the pits
+      const gs = T.pit ? -T.pit.side : -1, depth = 14, rise = 6.5;
+      const placed = [];
+      for (const [s0, len] of [[-20, 90], [140, 70], [-170, 60], [290, 60]]) {
+        let done = false;
+        for (const L of [len, len * 0.75, len * 0.55]) { for (const dl of [0, 25, -25, 50, -50, 80, 110, 150]) {
+          const s = s0 + dl, [px, pz, a] = alongPos(s, gs * (T.barrierOff + 17)), rot = Math.atan2(a.ty, a.tx) + (gs > 0 ? Math.PI : 0);
+          if (L < 28 || placed.some(q => Math.abs(q[0] - s) < (q[1] + L) / 2 + 8) || !standClear(px, pz, rot, L, depth)) continue;
+          bleacher(px, pz, rot, L, depth, rise, true); placed.push([s, L]); done = true; break; } if (done) break; }
       }
     }
     // pit lane, garages and crew (pit.js)
@@ -481,7 +544,7 @@
     {
       const gm = new T3.MeshStandardMaterial({ color: col('#23262e'), roughness: 0.5, metalness: 0.6 });
       const gantry = new T3.Group(); gantry.position.set(s0.x, 0, -s0.y); gantry.rotation.y = hd; furn.add(gantry);
-      for (const sg of [-1, 1]) { const p = new T3.Mesh(new T3.BoxGeometry(1.2, 10, 1.2), gm); p.position.set(0, 5, sg * (T.halfW + 3.5)); p.castShadow = true; gantry.add(p); }
+      for (const sg of [-1, 1]) { const p = new T3.Mesh(new T3.BoxGeometry(1.2, 15, 1.2), gm); p.position.set(0, 2.5, sg * (T.halfW + 3.5)); p.castShadow = true; gantry.add(p); }
       const beam = new T3.Mesh(new T3.BoxGeometry(1.8, 1.8, T.w + 7), gm); beam.position.set(0, 9.4, 0); beam.castShadow = true; gantry.add(beam);
       const panel = new T3.Mesh(new T3.BoxGeometry(0.3, 1.7, 11), new T3.MeshStandardMaterial({ color: 0x050506, roughness: 0.4 })); panel.position.set(-0.95, 9.4, 0); gantry.add(panel);
       for (let k = 0; k < 5; k++) {
@@ -517,13 +580,12 @@
         const ov = new T3.Mesh(ribbon(z.i0, i1, -T.halfW, T.halfW, 0.034, 20), mOver); ov.renderOrder = 4; group.add(ov);
         for (const sg of [-1, 1]) { const ed = new T3.Mesh(ribbon(z.i0, i1, sg < 0 ? -T.halfW + 0.3 : T.halfW - 1.1, sg < 0 ? -T.halfW + 1.1 : T.halfW - 0.3, 0.036, 8), mEdge); ed.renderOrder = 5; group.add(ed); }
         for (const [s, mm] of [[z.s0, mBarS], [z.s1, mBarE]]) {
-          const a = T.at(s), g = new T3.PlaneGeometry(T.w - 0.8, 0.9); g.rotateX(-Math.PI / 2); disposables.push(g);
-          const m = new T3.Mesh(g, mm); m.position.set(a.x, 0.04 + T.hAt(a.i, 0), -a.y); m.rotation.y = Math.atan2(a.ty, a.tx) + Math.PI / 2; m.renderOrder = 6; group.add(m);
+          const a = T.at(s), m = new T3.Mesh(crossQuad(a, T.halfW - 0.4, 0.45, 0.04, 1), mm); m.renderOrder = 6; group.add(m);
         }
         for (const [s, tx] of [[z.s0, tex.sign], [z.s1, tex.signEnd]]) {
           const a = T.at(s - 6), sg = 1, off = sg * (T.barrierOff - 1.2), px = a.x + a.nx * off, pz = -(a.y + a.ny * off);
           const holder = new T3.Group(); holder.position.set(px, 0, pz); holder.rotation.y = Math.atan2(a.ty, a.tx) + Math.PI; furn.add(holder);
-          const post = new T3.Mesh(new T3.BoxGeometry(0.16, 2.6, 0.16), new T3.MeshStandardMaterial({ color: col('#2a2d35'), roughness: 0.6 })); post.position.y = 1.3; holder.add(post);
+          const post = new T3.Mesh(new T3.BoxGeometry(0.16, 4.6, 0.16), new T3.MeshStandardMaterial({ color: col('#2a2d35'), roughness: 0.6 })); post.position.y = 0.3; holder.add(post);
           const board = new T3.Mesh(new T3.BoxGeometry(0.08, 1.1, 2.2), mat(new T3.MeshBasicMaterial({ map: tx }))); board.position.y = 2.7; holder.add(board);
           // the board face is its local +x/-x side: turn it to face oncoming traffic
           board.rotation.y = 0;
@@ -548,7 +610,22 @@
       const i0 = T.kerbW + T.runoff + T.halfW - 0.1;
       const mowTexL = mowTex.clone(); mowTexL.needsUpdate = true; mowTexL.wrapS = mowTexL.wrapT = T3.RepeatWrapping; mowTexL.repeat.set(-1, 1); mowTexL.offset.set(1, 0);
       const mMowL = applyWet(mat(new T3.MeshStandardMaterial({ map: mowTexL, transparent: true, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false })), 'mowL', { dark: 0.55, puddle: 0, wetRough: 0.6 });
-      for (const sg of [-1, 1]) { const m = new T3.Mesh(ribbon(0, N, sg > 0 ? i0 : -(i0 + 46), sg > 0 ? i0 + 46 : -i0, 0.004, 24), sg > 0 ? mMow : mMowL); m.receiveShadow = true; m.renderOrder = 1; group.add(m); }
+      const strip = (sg, a0, a1, vScale) => { // follows the real ground and drops any piece that would fall on another part of the circuit
+        const cnt = N + 1, pos = new Float32Array(cnt * 6), uv = new Float32Array(cnt * 4), ok = new Uint8Array(cnt), idx = [];
+        for (let k = 0; k < cnt; k++) {
+          const i = k % N; let good = 1;
+          [[a0, 0], [a1, 1]].forEach(([a, u], j) => {
+            const x = T.x[i] + T.nx[i] * sg * a, y = T.y[i] + T.ny[i] * sg * a, q = T.nearestGlobal(x, y);
+            if (Math.abs(q.d) < a - 0.8) good = 0;
+            const sl = sg > 0 ? j : 1 - j; pos.set([x, meshH(x, -y) + 0.05, -y], k * 6 + sl * 3); uv[k * 4 + sl * 2] = u; uv[k * 4 + sl * 2 + 1] = k * ds / vScale;
+          });
+          ok[k] = good;
+        }
+        for (let k = 0; k < cnt - 1; k++) if (ok[k] && ok[k + 1]) { const a = k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+        const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.BufferAttribute(uv, 2)); g.setIndex(idx);
+        const nr = new Float32Array(cnt * 6); for (let k = 0; k < cnt * 2; k++) nr[k * 3 + 1] = 1; g.setAttribute('normal', new T3.BufferAttribute(nr, 3)); disposables.push(g); return g;
+      };
+      for (const sg of [-1, 1]) { const m = new T3.Mesh(strip(sg, i0, i0 + 46, 24), mMow); m.receiveShadow = true; m.renderOrder = 1; group.add(m); }
       world.wetMats.push(mMow, mMowL);
     }
 
@@ -582,7 +659,7 @@
       const heads = new T3.InstancedMesh(headG, lampM, spots.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler();
       spots.forEach(([i, sg], k) => {
         const p = Wp(i, sg * (T.barrierOff + 6), 0); e.set(0, Math.atan2(T.ty[i], T.tx[i]), 0); q.setFromEuler(e);
-        m4.compose(new T3.Vector3(p[0], 0, p[2]), q, new T3.Vector3(1, 1, 1)); poles.setMatrixAt(k, m4);
+        m4.compose(new T3.Vector3(p[0], p[1], p[2]), q, new T3.Vector3(1, 1, 1)); poles.setMatrixAt(k, m4);
         const hp = Wp(i, sg * (T.barrierOff + 4.6), 15.1); e.set(0, Math.atan2(T.ty[i], T.tx[i]), 0); q.setFromEuler(e);
         m4.compose(new T3.Vector3(hp[0], hp[1], hp[2]), q, new T3.Vector3(1, 1, 1)); heads.setMatrixAt(k, m4);
       });
@@ -592,20 +669,19 @@
       const s = fr * T.L, a = T.at(s), hdb = Math.atan2(a.ty, a.tx), br = new T3.Group(); br.position.set(a.x, 0, -a.y); br.rotation.y = hdb; furn.add(br);
       const span = (T.barrierOff + 3) * 2, mB = new T3.MeshStandardMaterial({ color: col('#c4c8d0'), roughness: 0.6, metalness: 0.3 });
       const deck = new T3.Mesh(new T3.BoxGeometry(3.2, 0.5, span), mB); deck.position.y = 8.2; deck.castShadow = true; br.add(deck);
-      for (const sg of [-1, 1]) { const leg = new T3.Mesh(new T3.BoxGeometry(2.2, 8.2, 1.1), mB); leg.position.set(0, 4.1, sg * (T.barrierOff + 3)); leg.castShadow = true; br.add(leg); }
+      for (const sg of [-1, 1]) { const leg = new T3.Mesh(new T3.BoxGeometry(2.2, 14.2, 1.1), mB); leg.position.set(0, 1.1, sg * (T.barrierOff + 3)); leg.castShadow = true; br.add(leg); }
       const banner = new T3.Mesh(new T3.BoxGeometry(0.2, 1.5, span * 0.7), mat(new T3.MeshStandardMaterial({ map: tex.barrier, roughness: 0.6 }))); banner.position.set(-1.65, 9.3, 0); br.add(banner);
       const rail = new T3.Mesh(new T3.BoxGeometry(0.1, 0.9, span), mB); rail.position.set(1.5, 8.9, 0); br.add(rail);
     }
-    { // grandstands on the outside of the biggest corners
-      const mCrowd2 = mat(new T3.MeshStandardMaterial({ map: tex.crowd, roughness: 0.9 })), mRoof2 = new T3.MeshStandardMaterial({ color: col('#d6d9df'), roughness: 0.5 });
+    { // stands on the outside of the biggest corners, set back and only where nothing else of the circuit runs close
       const cand = []; for (let i = 0; i < N; i += 6) if (Math.abs(T.ks[i]) > 0.007) cand.push(i); cand.sort((p, q) => Math.abs(T.ks[q]) - Math.abs(T.ks[p]));
       const chosen = []; for (const i of cand) { if (chosen.length >= 4) break; if (chosen.every(j => Math.min(Math.abs(i - j), N - Math.abs(i - j)) * ds > 500) && Math.min(i, N - i) * ds > 300) chosen.push(i); }
       for (const i of chosen) {
-        const sg = T.ks[i] > 0 ? -1 : 1, off = sg * (T.barrierOff + 14), p = Wp(i, off, 0), len = 70, holder = new T3.Group();
-        holder.position.set(p[0], 0, p[2]); holder.rotation.y = Math.atan2(T.ty[i], T.tx[i]) + (sg < 0 ? 0 : Math.PI); furn.add(holder);
-        for (let k = 0; k < 5; k++) { const st = new T3.Mesh(new T3.BoxGeometry(len, 1.3, 3.0), k === 0 ? mConc : mCrowd2); st.position.set(0, 0.65 + k * 1.2, k * 3.0); st.castShadow = true; st.receiveShadow = true; holder.add(st); }
-        const roof = new T3.Mesh(new T3.BoxGeometry(len + 3, 0.4, 18), mRoof2); roof.position.set(0, 9.2, 8); roof.castShadow = true; holder.add(roof);
-        for (const sx of [-1, 1]) { const post = new T3.Mesh(new T3.BoxGeometry(0.4, 9, 0.4), mRoof2); post.position.set(sx * len / 2, 4.5, 16); holder.add(post); }
+        const sg = T.ks[i] > 0 ? -1 : 1, rot = Math.atan2(T.ty[i], T.tx[i]) + (sg < 0 ? 0 : Math.PI);
+        for (const extra of [20, 30, 42]) {
+          const p = Wp(i, sg * (T.barrierOff + extra), 0), len = 54;
+          if (standClear(p[0], p[2], rot, len, 12)) { bleacher(p[0], p[2], rot, len, 12, 5.5, true); break; }
+        }
       }
     }
     if (!T.pit) { // pit garage doors on the pit building frontage
@@ -625,7 +701,7 @@
     };
     world.theme = th;
     // lift the props (grandstands, gantries, bridges, signs) onto the hills
-    { const lift = o => { if (o.isInstancedMesh) { const m4 = new T3.Matrix4(); for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); const e = m4.elements; e[13] += elevInfo(e[12], e[14])[0]; o.setMatrixAt(k, m4); } o.instanceMatrix.needsUpdate = true; } else o.position.y += elevInfo(o.position.x, o.position.z)[0]; };
+    { const lift = o => { if (o.userData && o.userData.noLift) return; if (o.isInstancedMesh) { const m4 = new T3.Matrix4(); for (let k = 0; k < o.count; k++) { o.getMatrixAt(k, m4); const e = m4.elements; e[13] += elevInfo(e[12], e[14])[0]; o.setMatrixAt(k, m4); } o.instanceMatrix.needsUpdate = true; } else o.position.y += elevInfo(o.position.x, o.position.z)[0]; };
       furn.children.forEach(lift); }
     return world;
   }

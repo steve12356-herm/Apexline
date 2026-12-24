@@ -54,7 +54,7 @@
           if (it.kind !== 'wheel' && hs > 6 && this.fx && Math.random() < dt * 14) this.fx('scrape', it);
         }
         // walls
-        const q = T.nearestLocal(o.position.x, -o.position.z, it.hint, 60); it.hint = q.i; const ad = Math.abs(q.d), lim = T.barrierOff - 0.7;
+        const q = T.nearestLocal(o.position.x, -o.position.z, it.hint, 60); it.hint = q.i; const ad = Math.abs(q.d), lim = (T.barAt ? T.barAt(q.i, q.d) : T.barrierOff) - 0.7;
         if (ad > lim) { const sg = q.d > 0 ? 1 : -1, nx = -q.ty * sg, ny = q.tx * sg, vn = it.vx * nx + (-it.vz) * ny; // outward normal in sim coords
           o.position.x -= nx * (ad - lim); o.position.z += ny * (ad - lim);
           if (vn > 0) { it.vx -= 1.4 * vn * nx; it.vz += 1.4 * vn * ny; it.vy += Math.min(3, vn * 0.25); if (this.fx && vn > 3) this.fx('hit', it); } }

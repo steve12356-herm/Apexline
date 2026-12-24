@@ -164,7 +164,7 @@
     M.arm = new T3.MeshStandardMaterial({ color: col('#1a1b1e'), roughness: 0.5, metalness: 0.8 });
     M.visor = new T3.MeshPhysicalMaterial({ color: col('#10151c'), roughness: 0.05, metalness: 0.9, clearcoat: 1, envMapIntensity: 2 });
     M.helmet = new T3.MeshPhysicalMaterial({ color: col(opts.secondary || '#f4f4f4'), roughness: 0.25, metalness: 0.1, clearcoat: 1 });
-    M.rain = new T3.MeshStandardMaterial({ color: 0x220000, emissive: 0xff1010, emissiveIntensity: 0.2, roughness: 0.4 });
+    M.rain = new T3.MeshStandardMaterial({ color: 0x330202, emissive: 0xff1010, emissiveIntensity: 0.2, roughness: 0.4 }); if (AX.FX) AX.FX.lamp(M.rain);
     M.tyreTex = makeTyreTex(COMPOUND.medium);
     M.rubber = new T3.MeshStandardMaterial({ color: 0xffffff, map: M.tyreTex, roughness: 0.92, metalness: 0 });
     const add = (mesh, parent, cast) => { mesh.castShadow = cast !== false; (parent || chassis).add(mesh); return mesh; };
@@ -303,7 +303,7 @@
       disc.rotation.x = Math.PI / 2; disc.position.z = -s * 0.2 * sgn; spin.add(disc);
       const duct = new T3.Mesh(new T3.BoxGeometry(0.2, 0.16, 0.12), M.carbon); duct.position.set(front ? 0.0 : -0.04, 0.02, (-s - 0.05) * sgn); pivot.add(duct);
       if (front && !lite) { const wl = new T3.Mesh(sidePlate([[0, 0], [0.22, 0], [0.18, 0.05], [0.02, 0.04]], 0.006), M.carbonW); wl.position.set(0.06, 0.09, (-s - 0.12) * sgn); pivot.add(wl); }
-      return { pivot, spin, R, Wd, disc: disc.material, Rr, tyre };
+      const dm = disc.material; bakeStatic(spin, new Set()); return { pivot, spin, R, Wd, disc: dm, Rr };
     }
     const hubs = { fl: [2.0, 0.33, -0.92], fr: [2.0, 0.33, 0.92], rl: [-1.6, 0.36, -0.86], rr: [-1.6, 0.36, 0.86] };
     for (const key of Object.keys(hubs)) {
@@ -326,7 +326,11 @@
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; blob.renderOrder = 2; car.add(blob); skip.add(blob);
     skip.add(driver);
 
-    if (opts.baked) { chassis.updateMatrixWorld(true); bakeStatic(chassis, skip); }
+    skip.add(haloStrut); if (opts.baked !== false) { chassis.updateMatrixWorld(true); bakeStatic(chassis, skip); } // one mesh per material for everything that never moves on its own
+
+    // small parts are not drawn on distant cars (layers, so the damage system's own visible flags stay untouched)
+    const lodParts = []; if (opts.baked) car.traverse(o => { if (!o.isMesh || o === blob) return; o.geometry.computeBoundingSphere(); const r = o.geometry.boundingSphere.radius; if (r < 0.31) lodParts.push([o, r < 0.16 ? 1 : 2]); });
+    let lodNow = 0; const setLod = d => { const l = d > 60 ? 2 : d > 26 ? 1 : 0; if (l === lodNow) return; lodNow = l; for (const [o, k] of lodParts) o.layers.set(k <= l ? 9 : 0); };
 
     // ---- state
     const RAKE = -0.017;
@@ -341,11 +345,11 @@
     const restoreParts = (key) => { const g = goneObjs[key]; if (!g) return; for (const [o, v] of g) o.visible = v; delete goneObjs[key]; };
     const snapParts = (objs) => {
       car.updateWorldMatrix(true, true); const inv = new T3.Matrix4().copy(car.matrixWorld).invert(), g = new T3.Group();
-      for (const o of objs) { const c = o.clone(); c.matrixAutoUpdate = false; c.matrix.copy(inv).multiply(o.matrixWorld); g.add(c); }
+      for (const o of objs) { const c = o.clone(); c.traverse(q => q.layers.set(0)); c.matrixAutoUpdate = false; c.matrix.copy(inv).multiply(o.matrixWorld); g.add(c); }
       car.matrixWorld.decompose(g.position, g.quaternion, g.scale); return g;
     };
     const api = {
-      group: car, chassis, wheels, driver, haloStrut, rainLight, M, blob, livTex, brakeDiscs: [wheels.fl.disc, wheels.fr.disc, wheels.rl.disc, wheels.rr.disc],
+      group: car, setLod, chassis, wheels, driver, haloStrut, rainLight, M, blob, livTex, brakeDiscs: [wheels.fl.disc, wheels.fr.disc, wheels.rl.disc, wheels.rr.disc],
       setLivery(p, s, style, num) {
         if (M.body.map) M.body.map.dispose();
         M.body.map = makeLivery(p, s, style, num); M.body.needsUpdate = true;

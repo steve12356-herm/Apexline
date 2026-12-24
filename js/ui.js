@@ -139,7 +139,9 @@
     buildTeams();
 
     // ---------------- settings
-    chips('gfxChips', [{ v: 'high', label: 'High', sub: 'Shadows, dense scenery' }, { v: 'medium', label: 'Medium' }, { v: 'low', label: 'Low · Chromebook', sub: 'No shadows' }], () => S.gfx, v => { S.gfx = v; G('applyGfx'); });
+    chips('gfxChips', [{ v: 'high', label: 'High', sub: 'All effects' }, { v: 'medium', label: 'Medium', sub: 'Lighter reflections, faster' }, { v: 'low', label: 'Low · Chromebook', sub: 'No shadows or reflections' }], () => S.gfx, v => { S.gfx = v; G('applyGfx'); });
+    chips('reflChips', [{ v: true, label: 'On', sub: 'High and Medium graphics' }, { v: false, label: 'Off', sub: 'Faster in the rain' }], () => S.fxRefl, v => { S.fxRefl = v; });
+    chips('aoChips', [{ v: true, label: 'On', sub: 'High graphics' }, { v: false, label: 'Off', sub: 'Faster' }], () => S.fxAO, v => { S.fxAO = v; });
     chips('sndChips', [{ v: 'off', label: 'Off' }, { v: 'car', label: 'Car sounds' }, { v: 'music', label: 'Music' }, { v: 'both', label: 'Car + music' }], () => S.sound, v => { S.sound = v; G('applySound'); });
     const vol = $('volR'); vol.value = S.vol; $('volV').textContent = Math.round(S.vol * 100) + '%';
     vol.oninput = () => { S.vol = parseFloat(vol.value); $('volV').textContent = Math.round(S.vol * 100) + '%'; G('applySound'); }; vol.onchange = () => AX.save();
@@ -214,7 +216,7 @@
   };
   UI.hints = function () {
     const k = a => '<b>' + AX.keyLabel(S.binds[a][0] || S.binds[a][1]) + '</b>';
-    $('hints').innerHTML = `${k('throttle')}${k('brake')} gas/brake &nbsp; ${k('left')}${k('right')} steer<br>${k('camera')} camera &nbsp; ${k('lookBack')} look behind<br>${k('reset')} reset &nbsp; ${k('line')} line &nbsp; ${k('ghost')} ghost<br>${k('drs')} DRS &nbsp; ${k('ers')} boost &nbsp; ${k('pit')} box<br>${k('analysis')} analysis &nbsp; ${k('pause')} menu`;
+    $('hints').innerHTML = `${k('throttle')}${k('brake')} gas/brake &nbsp; ${k('left')}${k('right')} steer<br>${k('camera')} camera &nbsp; ${k('lookBack')} look behind<br>${k('reset')} recover, twice = restart &nbsp; ${k('line')} line &nbsp; ${k('ghost')} ghost<br>${k('drs')} DRS &nbsp; ${k('ers')} boost &nbsp; ${k('pit')} box<br>${k('analysis')} analysis &nbsp; ${k('pause')} menu`;
   };
   UI.toast = function (text, cls, ms) {
     const d = document.createElement('div'); d.className = 'toast ' + (cls || ''); d.textContent = text; $('toasts').appendChild(d);

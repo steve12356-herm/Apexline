@@ -18,7 +18,7 @@
     const teamCol = new T3.Color().setHSL(P.hue / 360, 0.72, 0.46);
 
     // ------------------------------------------------------------------ lane surface
-    const mLane = applyWet(mat(new T3.MeshStandardMaterial({ map: tex.asphalt, bumpMap: tex.asphalt, bumpScale: 0.4, roughness: 0.88, color: 0xdfe2e8, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })), 'pitlane', { dark: 0.45, puddle: 0.6, wetRough: 0.3 });
+    const mLane = applyWet(mat(new T3.MeshStandardMaterial({ map: tex.asphalt, roughness: 0.9, color: 0xdfe2e8, polygonOffset: true, polygonOffsetFactor: -0.75, polygonOffsetUnits: -3 })), 'pitlane', { kind: 'asphalt', ground: true, dark: 0.45, puddle: 0.6, wetRough: 0.3 });
     if (wetMats) wetMats.push(mLane);
     const rib = (r0, r1, fin, fout, y, vs, m, order) => {
       const i0 = relIdx(r0), cnt = Math.max(1, Math.round((r1 - r0) / ds)), i1 = i0 + cnt, relI = i => T.relOf(i * ds);
@@ -31,7 +31,7 @@
 
     // ------------------------------------------------------------------ painted markings
     const flat = (m, w, h) => { const g = new T3.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); disposables.push(g); return new T3.Mesh(g, m); };
-    const mkBasic = (colr, op) => mat(new T3.MeshBasicMaterial({ color: colr, transparent: op != null, opacity: op == null ? 1 : op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+    const mkBasic = (colr, op) => mat(new T3.MeshBasicMaterial({ color: colr, transparent: op != null, opacity: op == null ? 1 : op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -6 }));
     const mWhite = mkBasic(0xf0f0f0), mRed = mkBasic(0xd8262a), mSpot = mkBasic(0x35f08a, 0.55), mYellow = mkBasic(0xf2c230);
     rib(P.sE1, P.sX0, () => P.dIn, () => P.dIn + 0.14, 0.03, 9, mWhite, 3);              // fast-lane edge (wall side)
     rib(P.sE1, P.sX0, () => P.dIn + 3.05, () => P.dIn + 3.2, 0.03, 9, mWhite, 3);        // fast lane / working lane divider
@@ -47,7 +47,7 @@
     // ------------------------------------------------------------------ pit wall (instanced, follows the lane), gantry masts and screens
     {
       const nW = Math.max(1, Math.floor((P.sX0 - P.sE1) / 8));
-      const wg = new T3.BoxGeometry(8.1, P.wallH, 0.46), wm = new T3.MeshStandardMaterial({ map: tex.barrier, roughness: 0.75 });
+      const wg = new T3.BoxGeometry(8.1, P.wallH, 0.46), wm = AX.FX.surf(new T3.MeshStandardMaterial({ map: tex.barrier, roughness: 0.75 }), 'pitwall', { relief: [tex.barrier, 'bar', 1.6], n: 0.5, grain: 0.14 });
       const wall = new T3.InstancedMesh(wg, wm, nW), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler();
       for (let k = 0; k < nW; k++) { const f = frame(P.sE1 + 4 + k * 8, P.dW); e.set(0, f.psi, 0); q.setFromEuler(e); m4.compose(new T3.Vector3(f.x, P.wallH / 2, f.wz), q, new T3.Vector3(1, 1, 1)); wall.setMatrixAt(k, m4); }
       wall.castShadow = true; wall.receiveShadow = true; furn.add(wall); disposables.push(wg, wm, wall);
@@ -62,7 +62,7 @@
     {
       const depth = 12, frontD = P.dOut + 0.3, bw = P.spacing + 0.06;
       const gg = new T3.BoxGeometry(bw, 7.2, depth), toTrack = gdir < 0 ? 4 : 5; // box face index that looks at the track
-      const mBody = new T3.MeshStandardMaterial({ color: col('#aeb4c0'), roughness: 0.75 }), mWin = new T3.MeshStandardMaterial({ map: tex.windows, roughness: 0.5, metalness: 0.1 });
+      const mBody = AX.FX.surf(new T3.MeshStandardMaterial({ color: col('#b98a76'), roughness: 0.85 }), 'pitbrick', { kind: 'brick' }), mWin = new T3.MeshStandardMaterial({ map: tex.windows, roughness: 0.5, metalness: 0.1 });
       const faces = [mBody, mBody, new T3.MeshStandardMaterial({ color: col('#40454f'), roughness: 0.6 }), mBody, mBody, mBody]; faces[toTrack] = mWin;
       const dg = new T3.BoxGeometry(bw - 1.5, 3.7, 0.25), dm = new T3.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.15 });
       const doors = new T3.InstancedMesh(dg, dm, P.nBox), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), cc = new T3.Color();
@@ -94,7 +94,7 @@
 
     // ------------------------------------------------------------------ pit crew
     const spot = frame(P.stopRel, P.dC);
-    const crewG = new T3.Group(); crewG.position.set(spot.x, 0, spot.wz); crewG.rotation.y = spot.psi; furn.add(crewG);   // local +X along the track, +Z to the right of the car
+    const crewG = new T3.Group(); crewG.userData.noRefl = true; crewG.position.set(spot.x, 0, spot.wz); crewG.rotation.y = spot.psi; furn.add(crewG);   // local +X along the track, +Z to the right of the car
     const mOver = new T3.MeshStandardMaterial({ color: teamCol, roughness: 0.7 }), mOver2 = new T3.MeshStandardMaterial({ color: teamCol.clone().multiplyScalar(0.55), roughness: 0.7 });
     const mDark = new T3.MeshStandardMaterial({ color: 0x14161b, roughness: 0.6 }), mHelm = new T3.MeshStandardMaterial({ color: 0xf4f4f6, roughness: 0.35 }), mVisor = new T3.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.15, metalness: 0.5 });
     const mGlove = new T3.MeshStandardMaterial({ color: 0x23262e, roughness: 0.8 }), mMetal = new T3.MeshStandardMaterial({ color: 0x8e949f, roughness: 0.35, metalness: 0.8 }), mYel = new T3.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.5 }), mRedM = new T3.MeshStandardMaterial({ color: 0xcc2222, roughness: 0.5 });

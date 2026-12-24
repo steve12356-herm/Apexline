@@ -19,6 +19,7 @@
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.autoClear = true;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, 1, 0.15, 9000); scene.add(camera);
+    AX.FX.init(renderer, scene, camera);
     const mirrorCam = new THREE.PerspectiveCamera(58, 2.3, 0.2, 6000);
     const dropsCv = $('drops'), dctx = dropsCv.getContext('2d');
     let W = 1, H = 1, PR = 1;
@@ -80,6 +81,7 @@
       if (world) { world.dispose(); world = null; }
       disposeEffects();
       T = AX.TRACKS[S.circuit]; line = getLine(T);
+      AX.FX.level = S.gfx; AX.FX.load = 0; AX.FX.initTrack(T);
       renderer.shadowMap.enabled = S.gfx !== 'low';
       sky = new AX.Sky(renderer, scene, { quality: S.gfx });
       rain = new AX.Rain(scene, S.gfx); parts = new AX.Particles(scene, S.gfx === 'low' ? 250 : 700);
@@ -100,7 +102,7 @@
     function buildTvCams() {
       tvCams = []; const n = 18;
       for (let k = 0; k < n; k++) {
-        const i = Math.floor(k / n * T.N), kk = T.ks[(i + 40) % T.N], side = kk > 0 ? -1 : 1, off = side * (T.barrierOff + 6 + (k % 3) * 3);
+        const i = Math.floor(k / n * T.N), kk = T.ks[(i + 40) % T.N], side = kk > 0 ? -1 : 1, off = side * (T.barAt(i, side) + (T.barAt(i, side) < T.barrierOff - 1 ? 0.6 : 6 + (k % 3) * 3));
         tvCams.push(new THREE.Vector3(T.x[i] + T.nx[i] * off, 2.6 + (k % 4) * 0.9 + T.hAt(i, off), -(T.y[i] + T.ny[i] * off)));
       }
     }
@@ -158,9 +160,9 @@
       if (ses.mp) { ses.field = mp.order.filter(id => id !== mp.id).map(id => { const p = mp.players.find(q => q.id === id) || mpSanitizePlayer({}, id); return { name: p.name, c1: p.primary, c2: p.secondary, style: p.style, no: p.number, pace: 1, smooth: 0.6, wet: 75, agg: 60, remote: true, pid: id }; }); ses.myName = mp.me.name; }
       ses.grid = ses.mp ? mp.order.indexOf(mp.id) : ses.mode === 'race' ? Math.min(ses.field.length, ses.myRank != null ? Math.min(ses.myRank, 14) : (ses.field.length > 8 ? 9 : 5)) : 0;
       const sl = gridSlot(ses.grid); placeCar(car, sl.s, ses.mode === 'race' ? sl.lat : 0);
-      ses.distP = sl.s - T.L; ses.prevS = sl.s; ses.lapsDone = Math.floor(ses.distP / T.L);
+      ses.distP = sl.s - T.L; ses.prevS = ses.s = sl.s; ses.d = ses.mode === 'race' ? sl.lat : 0; ses.lapsDone = Math.floor(ses.distP / T.L);
       if (ses.mode === 'race') { ses.phase = 'grid'; ses.goT = 0; ses.offT = 2.5 + Math.random() * 1.8; ses.lightN = 0; }
-      setupAI(); ses.pu = null; ses.puBoost = ses.puShield = ses.puSlow = ses.puOil = 0; if (pu) pu.setOn(puOn()); if (debris) debris.clear(); fires.length = 0; ses.debrisRep = false; ses.debT = 0;
+      setupAI(); AX.FX.resetDry(weather.wet); ses.pu = null; ses.puBoost = ses.puShield = ses.puSlow = ses.puOil = 0; if (pu) pu.setOn(puOn()); if (debris) debris.clear(); fires.length = 0; ses.debrisRep = false; ses.debT = 0;
       ghostCar.group.visible = false; ses.refJ = 0; ses.pitT = 0; drsWant = false; car.drs = 0; ses.bat = 0.6; ses.inPit = false; ses.pitIntent = false; ses.limiter = false; ses.stops = 0; crewIdle(); applySetup(true); car.tT = [1, 2, 3, 4].map(() => ses.mode === 'race' ? 84 : 66); // tyre warmers on the grid
       G.fitTyres(false, true, true);
       $('results').classList.add('hide'); $('analysis').classList.add('hide');
@@ -193,8 +195,8 @@
         case 'pause': G.openMenu(); break;
         case 'camera': cycleCam(1); break;
         case 'camPrev': cycleCam(-1); break;
-        case 'reset': resetToTrack(); break;
-        case 'restart': if (!ses.mp) startSession(); break;
+        case 'reset': resetPress(); break;
+        case 'restart': G.restart(); break;
         case 'line': S.line = !S.line; G.applyLine(); UI.toast('Racing line ' + (S.line ? 'on' : 'off')); UI.refreshAll(); AX.save(); break;
         case 'ghost': { const order = ['best', 'ref', 'off']; S.ghost = order[(order.indexOf(S.ghost) + 1) % 3]; UI.toast('Ghost: ' + { best: 'your best lap', ref: 'reference pace', off: 'off' }[S.ghost]); UI.refreshAll(); AX.save(); break; }
         case 'analysis': toggleAnalysis(); break;
@@ -225,7 +227,7 @@
       const ax = p.axes[0] || 0; gp.steer = Math.abs(ax) < 0.09 ? 0 : -Math.sign(ax) * Math.pow((Math.abs(ax) - 0.09) / 0.91, 1.4);
       gp.thr = p.buttons[7] ? p.buttons[7].value : 0; gp.brk = p.buttons[6] ? p.buttons[6].value : 0; gp.lb = !!(p.buttons[4] && p.buttons[4].pressed); const rx = p.axes[2] || 0; gp.look = Math.abs(rx) > 0.3 ? -rx : 0;
       const edge = (i, fn) => { const k = 'gp' + i, v = p.buttons[i] && p.buttons[i].pressed; if (v && !pressedOnce[k]) fn(); pressedOnce[k] = v; };
-      edge(3, () => cycleCam(1)); edge(1, () => resetToTrack()); edge(9, () => G.openMenu()); edge(5, () => { S.line = !S.line; G.applyLine(); });
+      edge(3, () => cycleCam(1)); edge(1, () => resetPress()); edge(9, () => G.openMenu()); edge(5, () => { S.line = !S.line; G.applyLine(); });
       gp.up = !!(p.buttons[0] && p.buttons[0].pressed); gp.dn = !!(p.buttons[2] && p.buttons[2].pressed);
     }
     function readInput() {
@@ -248,7 +250,7 @@
     const camState = { yaw: 0, lb: 0, look: 0, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), tvTgt: new THREE.Vector3(), shake: 0, fov: 70, rp: 0, rr: 0 };
     S.cam = clamp(S.cam | 0, 0, CAMS.length - 1);
     function cycleCam(d) { S.cam = (S.cam + d + CAMS.length) % CAMS.length; $('camTxt').textContent = CAMS[S.cam].n; UI.toast('Camera: ' + CAMS[S.cam].n); AX.save(); }
-    const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+    const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v5 = new THREE.Vector3();
     const dirOf = (y, out) => out.set(Math.cos(y), 0, -Math.sin(y));
     // hills and banking: height of the road under a car, and how steeply it rises ahead (sF) and to the left (sL)
     const setElev = (st, fi, d) => { if (S.hills === false) { st.h = st.sF = st.sL = 0; return; } const i = ((Math.floor(fi) % T.N) + T.N) % T.N, g9 = T.slopeAt(i), cp = Math.cos(st.psi), sp = Math.sin(st.psi); st.h = T.surfH(fi, d); st.sF = g9[0] * cp + g9[1] * sp; st.sL = -g9[0] * sp + g9[1] * cp; };
@@ -323,11 +325,11 @@
     let lastSurf = 'road';
     const impacts = [];
     function wallCollide(c) {
-      const cs = Math.cos(c.psi), sn = Math.sin(c.psi), lim = T.barrierOff - 1.05, P = T.pit;
+      const cs = Math.cos(c.psi), sn = Math.sin(c.psi), P = T.pit;
       const pts = [[c.x, c.y, 0], [c.x + cs * 2.6, c.y + sn * 2.6, 2.6], [c.x - cs * 2.4, c.y - sn * 2.4, -2.4]];
       for (const q of pts) q[3] = Math.abs(T.nearestLocal(q[0], q[1], ses.hintC, 60).d); pts.sort((a, b) => b[3] - a[3]); // the deepest point takes the hit first (the nose in a head-on crash)
       for (const [px, py, plon] of pts) {
-        const p = T.nearestLocal(px, py, ses.hintC, 60), ad = Math.abs(p.d);
+        const p = T.nearestLocal(px, py, ses.hintC, 60), ad = Math.abs(p.d), lim = T.barAt(p.i, p.d) - 1.05;
         let nx = 0, ny = 0, pen = 0; // wall normal (from the car into the wall) and penetration
         if (ad > lim) { const sg = p.d > 0 ? 1 : -1; nx = -p.ty * sg; ny = p.tx * sg; pen = ad - lim; }
         if (P) { // pit wall: separates the pit lane from the track along the working section
@@ -354,10 +356,25 @@
         }
       }
     }
+    // R once puts the car back on the road; R twice quickly starts the whole session again
+    let lastR = -1e9;
+    function resetPress() {
+      if (ses.phase === 'menu') return;
+      const now = performance.now(), twice = now - lastR < 550; lastR = twice ? -1e9 : now;
+      if (twice) { G.restart(); return; }
+      if (ses.phase === 'grid') return;
+      resetToTrack(); if (!ses.mp) UI.toast(S.binds.reset[0] ? AX.keyLabel(S.binds.reset[0]) + ' again: restart ' + (ses.mode === 'race' ? 'the race' : ses.mode === 'tt' ? 'the out lap' : 'the session') : 'Press again to restart', '', 900);
+    }
+    G.restart = function () {
+      if (ses.phase === 'menu' || !world) return;
+      if (ses.mp) { UI.toast('An online race cannot be restarted', 'bad', 1800); return; }
+      weather.set(S.weather, true); if (ses.hour0 != null) { hour = ses.hour0; S.hour = hour; if (UI.syncHour) UI.syncHour(); }
+      keys.clear(); startSession(); UI.toast(ses.mode === 'race' ? 'Race restarted' : 'Session restarted', '', 1500);
+    };
     function resetToTrack() {
       if (ses.phase === 'menu' || ses.phase === 'grid') return;
       if (ses.svc) crewIdle(); ses.inPit = false; ses.pitIntent = false;
-      const p = T.nearestGlobal(car.x, car.y), a = T.at(p.s), spd = 0; placeCar(car, p.s, clamp(p.d, -T.halfW + 3, T.halfW - 3) * 0.3);
+      let p = T.nearestLocal(car.x, car.y, ses.hintC, 80); if (Math.abs(p.d) > 60) p = T.nearestGlobal(car.x, car.y); const a = T.at(p.s), spd = 0; placeCar(car, p.s, clamp(p.d, -T.halfW + 3, T.halfW - 3) * 0.3);
       ses.distP = Math.floor(ses.distP / T.L) * T.L + p.s; ses.prevS = p.s; car.u = spd;
       if (ses.mode === 'tt' && ses.lapStart != null && ses.valid) { ses.valid = false; UI.toast('Lap invalidated: reset to track', 'bad'); }
     }
@@ -1157,6 +1174,18 @@
       }
       while (impacts.length) { const im = impacts.pop(); for (let i = 0; i < 18; i++) parts.emit(im.x, 0.5 + Math.random() * 0.5, -im.y, (Math.random() - 0.5) * 12, 2 + Math.random() * 5, (Math.random() - 0.5) * 12, 0.12, 0.1, 0.5 + Math.random() * 0.4, 1, 1, 0.65, 0.2); for (let i = 0; i < 6; i++) parts.emit(im.x, 0.4, -im.y, (Math.random() - 0.5) * 4, 1 + Math.random() * 2, (Math.random() - 0.5) * 4, 0.6, 3, 1.3, 0.4, 0.6, 0.6, 0.62); }
     }
+    // every car pushes water off the strip it drives on, and sends rings across the puddles it hits
+    let ripT = 0;
+    function wetTrails(dt) {
+      const FX = AX.FX, w = weather.wet; if (w < 0.04 || !world) return;
+      if (ses.phase !== 'grid') FX.drive('me', ses.s || 0, ses.d || 0, Math.hypot(car.u, car.v));
+      for (const a of aiCars) { const i = ((Math.floor(a.j) % T.N) + T.N) % T.N; FX.drive(a, a.j * T.ds, line.off[i] + (a.lat || 0), a.v || 0); }
+      ripT -= dt; if (ripT > 0 || FX.level === 'low') return; ripT = 0.055;
+      const v = Math.hypot(car.u, car.v), cs = Math.cos(car.psi), sn = Math.sin(car.psi); let best = null, bd = 45 * 45;
+      for (const a of aiCars) { if (a.v < 3) continue; const dx = a.st.x - camera.position.x, dy = -a.st.y - camera.position.z, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = a; } }
+      if (best && Math.random() < 0.5) { const c2 = Math.cos(best.st.psi), s2 = Math.sin(best.st.psi), q = Math.random() < 0.5 ? 0.85 : -0.85; FX.ripple(best.st.x - c2 * 1.7 - s2 * q, -(best.st.y - s2 * 1.7 + c2 * q), clamp(best.v / 30, 0.3, 1.2)); }
+      else if (v > 1.5) { const q = Math.random() < 0.5 ? 0.85 : -0.85, l = Math.random() < 0.5 ? 2.0 : -1.7; FX.ripple(car.x + cs * l - sn * q, -(car.y + sn * l + cs * q), clamp(v / 30, 0.3, 1.2)); }
+    }
     // lens droplets
     const drops = [];
     function updateDrops(dt) {
@@ -1280,7 +1309,8 @@
       if (S.flow > 0 && ((frame.n = (frame.n || 0) + 1) % 20 === 0)) UI.syncHour();
       weather.update(dt, sky.sunStrength);
       const spdNow = Math.hypot(car.u, car.v);
-      sky.update(dt, hour, weather, camera.position, v1.set(car.x, 0, -car.y), spdNow);
+      sky.update(dt, hour, weather, camera.position, v1.set(car.x, car.h || 0, -car.y), spdNow, menuMode ? null : v5.set(-camera.matrixWorld.elements[8], 0, -camera.matrixWorld.elements[10]).normalize());
+      AX.FX.ao = S.fxAO !== false; AX.FX.refl = S.fxRefl !== false; AX.FX.update(dt, weather, sky); if (!menuMode) wetTrails(dt);
       AX.wetU.value = weather.wet; AX.windU.value = weather.wind;
       const ev = 1 + 1.7 * smooth(0, 0.6, weather.wet); world.wetMats.forEach(m => m.envMapIntensity = ev);
       // gameplay
@@ -1299,7 +1329,7 @@
         if (aiCars.length && S.damage && ses.phase !== 'menu') {
           const cs = Math.cos(car.psi), sn = Math.sin(car.psi);
           for (const a of aiCars) {
-            const dx = a.st.x - car.x, dy = a.st.y - car.y; if (dx * dx + dy * dy > 40) continue;
+            const dx = a.st.x - car.x, dy = a.st.y - car.y; if (dx * dx + dy * dy > 40 || Math.abs((a.st.h || 0) - (car.h || 0)) > 2.5) continue; // cars on a bridge do not touch cars under it
             const lon = dx * cs + dy * sn, lat = -dx * sn + dy * cs, ox = 4.9 - Math.abs(lon), oy = 1.95 - Math.abs(lat);
             if (ox <= 0 || oy <= 0) continue;
             const acs = Math.cos(a.st.psi), asn = Math.sin(a.st.psi), rvx = car.vx - a.v * acs, rvy = car.vy - a.v * asn;
@@ -1344,13 +1374,19 @@
       rain.update(dt, camera, weather, sky.lightMul);
       world.update(dt);
       sound.update({ rpm: car.rpm * RPM_K, thr: car.thr, speed: spdNow, slip: Math.max(Math.abs(car.slipF), Math.abs(car.slipR)), grass: lastSurf === 'grass', rain: weather.rain, rough: car.rough, active: !menuMode, inside: CAMS[S.cam].t === 'local' });
-      renderer.render(scene, camera);
+      { // mirror image in the puddles, then the picture, then contact shading and edge light on top
+        const FX = AX.FX, extra = [rain && rain.mesh, parts && parts.mesh, ghostCar.group], far = []; for (const a of aiCars) { const dx = a.st.x - camera.position.x, dz = -a.st.y - camera.position.z, d2 = dx * dx + dz * dz; if (a.car.setLod) a.car.setLod(Math.sqrt(d2)); if (d2 > 2000 || (d2 > 64 && dx * -camera.matrixWorld.elements[8] + dz * -camera.matrixWorld.elements[10] < 0)) far.push(a.car.group); } // distant cars, and cars behind, skip the extra passes FX.cx = car.x; FX.cz = -car.y; camera.updateMatrixWorld();
+        const si = car.i != null ? car.i : ses.hintC || 0, sl = T.slopeAt(((si % T.N) + T.N) % T.N), did = FX.reflect(world.noReflect.concat(extra, far), (car.h || 0) + 0.012, sl[0], -sl[1]);
+        renderer.shadowMap.autoUpdate = !did; scene.autoUpdate = !did; renderer.render(scene, camera); renderer.shadowMap.autoUpdate = false; scene.autoUpdate = true;
+        FX.occlude(world.noAO.concat(extra, far, sky.dome), sky.lightMul); 
+      }
       if (S.mirror && !menuMode && CAMS[S.cam].t !== 'tv') renderMirror();
+      renderer.shadowMap.autoUpdate = true;
       $('mirror').classList.toggle('hide', !(S.mirror && !menuMode && CAMS[S.cam].t !== 'tv'));
       if (!menuMode) { updateDrops(dt); updateHud(dt); }
       $('vig').style.opacity = String(0.4 + 0.45 * smooth(50, 95, spdNow));
       // adaptive resolution safety on slow machines
-      fpsAcc += dt; frames++; if (fpsAcc > 3) { const fps = frames / fpsAcc; fpsAcc = 0; frames = 0; if (fps < 26 && quality > 0.55 && S.gfx !== 'low') { quality -= 0.12; renderer.setPixelRatio(Math.max(0.6, PR * quality)); } else if (fps > 56 && quality < 1) { quality = Math.min(1, quality + 0.08); renderer.setPixelRatio(PR * quality); } }
+      fpsAcc += dt; frames++; if (fpsAcc > 3) { const fps = frames / fpsAcc; fpsAcc = 0; frames = 0; if (fps < 25 && AX.FX.load < 2 && S.gfx !== 'low' && !menuMode) AX.FX.load++; /* first drop the extra passes, then the resolution */ else if (fps < 26 && quality > 0.55 && S.gfx !== 'low') { quality -= 0.12; renderer.setPixelRatio(Math.max(0.6, PR * quality)); } else if (fps > 56 && quality < 1) { quality = Math.min(1, quality + 0.08); renderer.setPixelRatio(PR * quality); } }
     }
     function renderMirror() {
       const mw = Math.max(240, W * 0.3), mh = Math.max(90, H * 0.13), mx = (W - mw) / 2, my = H - 12 - mh;
@@ -1376,7 +1412,7 @@
       setTimeout(() => {
         try {
           if (builtKey !== S.circuit + '|' + S.gfx) buildScene(); prepRef();
-          G.applyConditions(true); G.applyLivery(); startSession(); $('menu').classList.add('hide'); $('hud').classList.remove('hide'); if (isTouch) $('touch').classList.remove('hide'); UI.applyHud(); $('camTxt').textContent = CAMS[S.cam].n; G.applySound(); G.applyLine(); last = performance.now(); AX.save();
+          G.applyConditions(true); ses.hour0 = S.hour; G.applyLivery(); startSession(); $('menu').classList.add('hide'); $('hud').classList.remove('hide'); if (isTouch) $('touch').classList.remove('hide'); UI.applyHud(); $('camTxt').textContent = CAMS[S.cam].n; G.applySound(); G.applyLine(); last = performance.now(); AX.save();
         } catch (e) { console.error(e); $('loadmsg').textContent = 'Error: ' + e.message; }
         $('loadmsg').textContent = ''; $('btnStart').disabled = false;
       }, 40);

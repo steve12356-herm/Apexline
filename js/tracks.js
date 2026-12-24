@@ -82,6 +82,25 @@
       }
       X = nx; Y = ny;
     }
+    // two parts of a circuit that run side by side need room for both roads: push them apart
+    if (def.real) {
+      const D = def.width + 7, DX = new Float64Array(N), DY = new Float64Array(N), gapN = Math.round(200 / ds);
+      for (let it = 0; it < 60; it++) {
+        DX.fill(0); DY.fill(0); let worst = 0;
+        const grid = new Map(), C = 40; for (let i = 0; i < N; i++) { const k = Math.floor(X[i] / C) + ',' + Math.floor(Y[i] / C); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); }
+        for (let i = 0; i < N; i++) {
+          let bd = D, bj = -1; const gx = Math.floor(X[i] / C), gy = Math.floor(Y[i] / C);
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const arr = grid.get((gx + a) + ',' + (gy + b)); if (arr) for (const j of arr) { const sep = Math.abs(i - j); if (Math.min(sep, N - sep) < gapN) continue; const d = Math.hypot(X[i] - X[j], Y[i] - Y[j]); if (d < bd) { bd = d; bj = j; } } }
+          if (bj < 0) continue;
+          const ia = (i + 1) % N, ib = (i - 1 + N) % N, ja = (bj + 1) % N, jb = (bj - 1 + N) % N, ax = X[ia] - X[ib], ay = Y[ia] - Y[ib], bx = X[ja] - X[jb], by = Y[ja] - Y[jb];
+          if (Math.abs(ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by)) < 0.7) continue; // a real crossing, not a neighbour
+          const m = (D - bd) * 0.5 / Math.max(bd, 0.5); DX[i] = (X[i] - X[bj]) * m; DY[i] = (Y[i] - Y[bj]) * m; worst = Math.max(worst, D - bd);
+        }
+        if (worst < 0.4) break;
+        for (let p = 0; p < 2; p++) for (const A of [DX, DY]) { const w = 12, t = new Float64Array(N); let s = 0; for (let q = -w; q <= w; q++) s += A[(q + N) % N]; for (let i = 0; i < N; i++) { t[i] = s / (2 * w + 1); s += A[(i + w + 1) % N] - A[(i - w + N) % N]; } A.set(t); }
+        for (let i = 0; i < N; i++) { X[i] += DX[i]; Y[i] += DY[i]; }
+      }
+    }
     // choose start index: middle of the longest straight
     let tmpK = curvature(X, Y, N, ds);
     let best = 0, bestLen = -1;
@@ -92,6 +111,7 @@
       const len = Math.min(f, b);
       if (len > bestLen) { bestLen = len; best = i; }
     }
+    if (def.start != null) best = Math.round((((def.start % 1) + 1) % 1) * N) % N; // real circuits: the measured start/finish line
     const rot = (arr) => { const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = arr[(i + best) % N]; return o; };
     X = rot(X); Y = rot(Y);
 
@@ -112,7 +132,6 @@
     for (let i = 0; i < N; i++) { minx = Math.min(minx, X[i]); maxx = Math.max(maxx, X[i]); miny = Math.min(miny, Y[i]); maxy = Math.max(maxy, Y[i]); }
     T.bounds = { minx, maxx, miny, maxy };
     T.kerbW = 1.3; T.runoff = 5.5;
-    if (root.AX && root.AX.makeElevation) root.AX.makeElevation(T, def, best); else { T.h = new Float32Array(N); T.grade = new Float32Array(N); T.bank = new Float32Array(N); T.tanB = new Float32Array(N); T.h0 = 0; T.hAt = () => 0; T.surfH = () => 0; T.slopeAt = () => [0, 0]; T.edgeD = 20; }
     // kerbs: on the inside of corners
     T.kerbW = 1.3; T.kerbL = new Float32Array(N); T.kerbR = new Float32Array(N);
     { const rawL = new Float32Array(N), rawR = new Float32Array(N);
@@ -122,6 +141,28 @@
     T.barrierOff = T.halfW + 10;   // barrier distance from centreline
     T.runoff = 5.5;                // paved run-off width beyond the kerb
     T.kerbW = 1.3;
+
+    // where another part of the circuit runs close by, the barrier moves in to the halfway line instead of standing on the other road
+    T.cross = []; // places where the circuit crosses itself: [sample, sample]
+    if (def.real) for (let i = 0; i < N; i++) for (let j = i + 40; j < N; j++) {
+      if (N - j + i < 40 || Math.abs(X[i] - X[j]) > 3 || Math.abs(Y[i] - Y[j]) > 3) continue;
+      const a = (i + 1) % N, b = (j + 1) % N, o = (p, q, r) => (X[q] - X[p]) * (Y[r] - Y[p]) - (Y[q] - Y[p]) * (X[r] - X[p]);
+      if (o(i, a, j) * o(i, a, b) <= 0 && o(j, b, i) * o(j, b, a) <= 0) T.cross.push([i, j]);
+    }
+    const nearCross = (i, j) => T.cross.some(c => { const f = (p, q) => { const d = Math.abs(p - q); return Math.min(d, N - d) * ds < 90; }; return (f(i, c[0]) && f(j, c[1])) || (f(i, c[1]) && f(j, c[0])); });
+    T.barL = new Float32Array(N).fill(T.barrierOff); T.barR = new Float32Array(N).fill(T.barrierOff); T.narrow = false;
+    if (def.real) {
+      const lim = 2 * T.barrierOff + 2, C = 40, gapN = Math.round(120 / ds), grid = new Map(); for (let i = 0; i < N; i++) { const k = Math.floor(X[i] / C) + ',' + Math.floor(Y[i] / C); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); }
+      for (let i = 0; i < N; i++) { const gx = Math.floor(X[i] / C), gy = Math.floor(Y[i] / C);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const arr = grid.get((gx + a) + ',' + (gy + b)); if (!arr) continue; for (const j of arr) {
+          const sep = Math.abs(i - j); if (Math.min(sep, N - sep) < gapN) continue; const dx = X[j] - X[i], dy = Y[j] - Y[i], d = Math.hypot(dx, dy); if (d > lim) continue;
+          if (nearCross(i, j)) continue;
+          const lat = dx * T.nx[i] + dy * T.ny[i], lon = dx * T.tx[i] + dy * T.ty[i]; if (Math.abs(lon) > 4) continue;
+          const arrB = lat > 0 ? T.barL : T.barR, v = Math.max(T.halfW + 1.6, d / 2 - 0.35); if (v < arrB[i]) { arrB[i] = v; T.narrow = true; }
+        } } }
+      for (const A of [T.barL, T.barR]) { const w = 10, m = new Float32Array(N); for (let i = 0; i < N; i++) { let v = 1e9; for (let q = -w; q <= w; q++) v = Math.min(v, A[(i + q + N) % N]); m[i] = v; } for (let i = 0; i < N; i++) { let s = 0; for (let q = -w; q <= w; q++) s += m[(i + q + N) % N]; A[i] = Math.min(A[i], s / (2 * w + 1)); } }
+    }
+    T.barAt = (i, side) => side > 0 ? T.barL[i] : T.barR[i];
 
     // spatial hash for fast nearest lookups
     const cell = 60, hash = new Map();
@@ -225,6 +266,9 @@
       P.wallAt = rel => rel >= P.sE1 && rel <= P.sX0;
       T.pitRoad = (i, d) => { const dd = d * P.side; if (dd < T.halfW) return false; const o = P.outerAt(T.relOf(i * ds)); return o > 0 && dd <= o; };
     }
+
+    // hills and banking come last: the pit lane decides how much of the start straight has to be level
+    if (root.AX && root.AX.makeElevation) root.AX.makeElevation(T, def, best); else { T.h = new Float32Array(N); T.grade = new Float32Array(N); T.bank = new Float32Array(N); T.tanB = new Float32Array(N); T.h0 = 0; T.hAt = () => 0; T.surfH = () => 0; T.slopeAt = () => [0, 0]; T.edgeD = 20; }
 
     T.validate = function () {
       // minimum separation between distant parts of the circuit, and tightest radius

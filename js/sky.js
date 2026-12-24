@@ -216,10 +216,10 @@
       this.lightMul = 1;
     }
     setupShadow() {
-      const s = this.sun.shadow, size = this.q === 'high' ? 2048 : 1024;
+      const s = this.sun.shadow, size = this.q === 'high' ? 4096 : 2048;
       s.mapSize.set(size, size);
-      const r = 48; s.camera.left = -r; s.camera.right = r; s.camera.top = r; s.camera.bottom = -r; s.camera.near = 1; s.camera.far = 400;
-      s.bias = -0.0004; s.normalBias = 0.03;
+      const r = this.shR = this.q === 'high' ? 85 : 60; this.shT = 2 * r / size; s.camera.left = -r; s.camera.right = r; s.camera.top = r; s.camera.bottom = -r; s.camera.near = 1; s.camera.far = 400;
+      s.bias = -0.00012; s.normalBias = 0.035;
     }
     solar(hour) {
       const lat = 45 * Math.PI / 180, dec = 10 * Math.PI / 180, H = (hour - 12) * 15 * Math.PI / 180;
@@ -229,7 +229,7 @@
       const aN = aS + Math.PI; // azimuth from north, clockwise
       return { E, aN };
     }
-    update(dt, hour, w, camPos, focus, camVelLen) {
+    update(dt, hour, w, camPos, focus, camVelLen, ahead) {
       this.hour = hour;
       const { E, aN } = this.solar(hour);
       const eDeg = E * 180 / Math.PI; this.elev = eDeg;
@@ -276,8 +276,10 @@
       this.sun.color.copy(sunC);
       const moonI = 0.55 * smooth(0, -9, eDeg) * (1 - 0.55 * cover);
       this.moon.intensity = moonI;
-      this.sun.position.copy(focus).addScaledVector(this.sunDir, 160);
-      this.sun.target.position.copy(focus);
+      { // aim the shadow area ahead of the car, and move it in whole shadow-map pixels so the edges do not crawl
+        const f = this.shF = this.shF || new T3.Vector3(), a = this.shA = this.shA || new T3.Vector3(), b = this.shB = this.shB || new T3.Vector3(), L = this.sunDir; f.copy(focus); if (ahead) f.addScaledVector(ahead, this.shR * 0.55);
+        a.set(0, 1, 0).cross(L); if (a.lengthSq() < 1e-6) a.set(1, 0, 0); a.normalize(); b.copy(L).cross(a); const ua = f.dot(a), ub = f.dot(b); f.addScaledVector(a, Math.round(ua / this.shT) * this.shT - ua).addScaledVector(b, Math.round(ub / this.shT) * this.shT - ub);
+        this.sun.position.copy(f).addScaledVector(L, 200); this.sun.target.position.copy(f); }
       this.moon.position.copy(focus).addScaledVector(md, 160); this.moon.target.position.copy(focus);
       this.sun.castShadow = this.q !== 'low' && sunI > 0.15;
       const flash = w.flash;
